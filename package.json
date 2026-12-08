@@ -1,0 +1,28 @@
+{
+  "name": "session-pilot",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "WhatsApp-first operations assistant for coaches, academies and clubs",
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c green,cyan \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm --workspace @sessionpilot/api run dev",
+    "dev:web": "npm --workspace @sessionpilot/web run dev",
+    "build": "npm run build --workspaces",
+    "start": "concurrently -k -n api,web -c green,cyan \"npm --workspace @sessionpilot/api run start\" \"npm --workspace @sessionpilot/web run start\"",
+    "test": "npm --workspace @sessionpilot/api run test",
+    "typecheck": "npm run typecheck --workspaces",
+    "bootstrap": "npm --workspace @sessionpilot/api run bootstrap",
+    "licenses": "node scripts/generate-third-party-notices.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  },
+  "engines": {
+    "node": ">=20.11"
+  }
+}

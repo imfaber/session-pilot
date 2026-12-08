@@ -1,0 +1,123 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sessionpilot
+      POSTGRES_PASSWORD: sessionpilot
+      POSTGRES_DB: sessionpilot
+    # Exposed on the host so integration tests and `psql` can reach the same
+    # PostgreSQL instance the containers use. Override POSTGRES_PORT if needed.
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init-test-db.sql:/docker-entrypoint-initdb.d/10-test-db.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U sessionpilot -d sessionpilot']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      HOST: 0.0.0.0
+      DATABASE_URL: postgres://sessionpilot:sessionpilot@db:5432/sessionpilot
+      JWT_SECRET: ${JWT_SECRET:-change-me-before-exposing-this-stack}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-auto}
+      AUTO_MIGRATE: 'true'
+      SCHEDULER: ${SCHEDULER:-true}
+      WHATSAPP_MODE: ${WHATSAPP_MODE:-simulator}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-session-pilot-verify}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v21.0}
+      BOOTSTRAP_WORKSPACE_NAME: ${BOOTSTRAP_WORKSPACE_NAME:-SessionPilot Studio}
+      BOOTSTRAP_WORKSPACE_SLUG: ${BOOTSTRAP_WORKSPACE_SLUG:-studio}
+      BOOTSTRAP_SECTOR: ${BOOTSTRAP_SECTOR:-tennis}
+      BOOTSTRAP_TIMEZONE: ${BOOTSTRAP_TIMEZONE:-Europe/Rome}
+      BOOTSTRAP_CURRENCY: ${BOOTSTRAP_CURRENCY:-EUR}
+      BOOTSTRAP_OWNER_NAME: ${BOOTSTRAP_OWNER_NAME:-Admin}
+      BOOTSTRAP_OWNER_EMAIL: ${BOOTSTRAP_OWNER_EMAIL:-owner@sessionpilot.local}
+      BOOTSTRAP_OWNER_PASSWORD: ${BOOTSTRAP_OWNER_PASSWORD:-changeme123}
+    ports:
+      - '4000:4000'
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4000/health >/dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  web:
+    build:
+      context: .
+      target: web
+      args:
+        INTERNAL_API_URL: http://api:4000
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      INTERNAL_API_URL: http://api:4000
+    ports:
+      - '3000:3000'
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Optional scale-out worker. Run with `SCHEDULER=false docker compose --profile worker up`
+  # so exactly one process drains the job table.
+  worker:
+    profiles: ['worker']
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    command: ['node', 'dist/worker.js']
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://sessionpilot:sessionpilot@db:5432/sessionpilot
+      JWT_SECRET: ${JWT_SECRET:-change-me-before-exposing-this-stack}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      AUTO_MIGRATE: 'false'
+      SCHEDULER: 'true'
+      WHATSAPP_MODE: ${WHATSAPP_MODE:-simulator}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-session-pilot-verify}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v21.0}
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # `docker compose --profile test run --rm test`
+  # Runs the integration suite against the dedicated sessionpilot_test database.
+  test:
+    profiles: ['test']
+    build:
+      context: .
+      target: build
+    command: ['npm', '--workspace', '@sessionpilot/api', 'run', 'test']
+    environment:
+      NODE_ENV: test
+      DATABASE_URL: postgres://sessionpilot:sessionpilot@db:5432/sessionpilot_test
+      TEST_DATABASE_URL: postgres://sessionpilot:sessionpilot@db:5432/sessionpilot_test
+      JWT_SECRET: test-secret
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

@@ -1,0 +1,122 @@
+import dotenv from 'dotenv';
+import path from 'node:path';
+import { z } from 'zod';
+
+dotenv.config({ path: [path.resolve(process.cwd(), '.env'), path.resolve(process.cwd(), '../../.env')], quiet: true });
+
+const boolean = (fallback: boolean) =>
+  z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined ? fallback : value !== 'false' && value !== '0'));
+
+const optionalString = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().optional(),
+);
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(4000),
+  HOST: z.string().default('0.0.0.0'),
+  LOG_LEVEL: z.string().default('info'),
+  DATABASE_URL: optionalString,
+  JWT_SECRET: z.string().default('session-pilot-local-development-secret-change-me'),
+  WEB_ORIGIN: z.string().default('http://localhost:3000'),
+  // `auto` marks the session cookie Secure only when the request itself is
+  // HTTPS (honouring X-Forwarded-Proto through `trustProxy`). This keeps the
+  // cookie working for plain-HTTP deployments such as Docker Compose on a LAN
+  // address, where browsers discard a Secure cookie and login loops.
+  SESSION_COOKIE_SECURE: z.enum(['auto', 'always', 'never']).default('auto'),
+  AUTO_MIGRATE: boolean(true),
+  SCHEDULER: boolean(true),
+  WHATSAPP_MODE: z.enum(['simulator', 'cloud']).default('simulator'),
+  WHATSAPP_TOKEN: optionalString,
+  WHATSAPP_PHONE_NUMBER_ID: optionalString,
+  WHATSAPP_VERIFY_TOKEN: z.string().default('session-pilot-verify'),
+  WHATSAPP_APP_SECRET: optionalString,
+  WHATSAPP_API_VERSION: z.string().default('v21.0'),
+  // First-boot bootstrap. Only runs when the database has no workspace yet and
+  // an owner email + password are provided.
+  BOOTSTRAP_WORKSPACE_NAME: z.string().default('SessionPilot Studio'),
+  BOOTSTRAP_WORKSPACE_SLUG: z
+    .string()
+    .regex(/^[a-z0-9-]+$/, 'BOOTSTRAP_WORKSPACE_SLUG must be lowercase letters, numbers and dashes')
+    .default('studio'),
+  BOOTSTRAP_SECTOR: z.enum(['tennis', 'padel', 'pilates', 'music', 'language']).default('tennis'),
+  BOOTSTRAP_TIMEZONE: z.string().default('Europe/Rome'),
+  BOOTSTRAP_CURRENCY: z.string().default('EUR'),
+  BOOTSTRAP_OWNER_NAME: optionalString,
+  BOOTSTRAP_OWNER_EMAIL: optionalString,
+  BOOTSTRAP_OWNER_PASSWORD: optionalString,
+});
+
+export interface BootstrapConfig {
+  workspaceName: string;
+  workspaceSlug: string;
+  sector: string;
+  timezone: string;
+  currency: string;
+  ownerName?: string;
+  ownerEmail?: string;
+  ownerPassword?: string;
+}
+
+export type Config = {
+  nodeEnv: 'development' | 'test' | 'production';
+  port: number;
+  host: string;
+  logLevel: string;
+  databaseUrl?: string;
+  jwtSecret: string;
+  webOrigin: string;
+  sessionCookieSecure: 'auto' | 'always' | 'never';
+  autoMigrate: boolean;
+  scheduler: boolean;
+  whatsappMode: 'simulator' | 'cloud';
+  whatsappToken?: string;
+  whatsappPhoneNumberId?: string;
+  whatsappVerifyToken: string;
+  whatsappAppSecret?: string;
+  whatsappApiVersion: string;
+  bootstrap: BootstrapConfig;
+};
+
+export function loadConfig(overrides: Partial<Config> = {}): Config {
+  const env = envSchema.parse(process.env);
+  const config: Config = {
+    nodeEnv: env.NODE_ENV,
+    port: env.PORT,
+    host: env.HOST,
+    logLevel: env.LOG_LEVEL,
+    databaseUrl: env.DATABASE_URL,
+    jwtSecret: env.JWT_SECRET,
+    webOrigin: env.WEB_ORIGIN,
+    sessionCookieSecure: env.SESSION_COOKIE_SECURE,
+    autoMigrate: env.AUTO_MIGRATE,
+    scheduler: env.SCHEDULER,
+    whatsappMode: env.WHATSAPP_MODE,
+    whatsappToken: env.WHATSAPP_TOKEN,
+    whatsappPhoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID,
+    whatsappVerifyToken: env.WHATSAPP_VERIFY_TOKEN,
+    whatsappAppSecret: env.WHATSAPP_APP_SECRET,
+    whatsappApiVersion: env.WHATSAPP_API_VERSION,
+    bootstrap: {
+      workspaceName: env.BOOTSTRAP_WORKSPACE_NAME,
+      workspaceSlug: env.BOOTSTRAP_WORKSPACE_SLUG,
+      sector: env.BOOTSTRAP_SECTOR,
+      timezone: env.BOOTSTRAP_TIMEZONE,
+      currency: env.BOOTSTRAP_CURRENCY,
+      ownerName: env.BOOTSTRAP_OWNER_NAME,
+      ownerEmail: env.BOOTSTRAP_OWNER_EMAIL,
+      ownerPassword: env.BOOTSTRAP_OWNER_PASSWORD,
+    },
+  };
+  if (config.nodeEnv === 'production' && config.jwtSecret.startsWith('session-pilot-local')) {
+    throw new Error('JWT_SECRET must be set to a strong secret in production');
+  }
+  if (config.whatsappMode === 'cloud' && (!config.whatsappToken || !config.whatsappPhoneNumberId)) {
+    throw new Error('WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID are required when WHATSAPP_MODE=cloud');
+  }
+  return { ...config, ...overrides };
+}
