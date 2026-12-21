@@ -16,6 +16,7 @@ import { api } from '@/lib/api';
 import { dateLong, money, percent } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { useSession } from '@/components/session';
+import { useI18n } from '@/components/locale';
 import { StudentDrawer } from '@/components/student-drawer';
 import {
   Avatar,
@@ -40,9 +41,10 @@ const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export default function StudentsPage() {
   const { me } = useSession();
+  const { locale, t } = useI18n();
   const toast = useToast();
   const timezone = me.tenant.timezone;
-  const currency = 'EUR';
+  const currency = me.tenant.currency;
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
   const [status, setStatus] = useState<'all' | 'active' | 'paused' | 'archived'>('all');
@@ -78,21 +80,23 @@ export default function StudentsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="People"
-        title="Students & levels"
-        description="Every booking, credit and calibration in one place. Levels are scored 1–5 so the recovery engine can find a fair replacement."
+        eyebrow={t('People')}
+        title={t('Students & levels')}
+        description={t(
+          'Every booking, credit and calibration in one place. Levels are scored 1–5 so the recovery engine can find a fair replacement.',
+        )}
         actions={
           <Button variant="primary" size="md" onClick={() => setCreateOpen(true)}>
-            <Plus size={15} /> Add student
+            <Plus size={15} /> {t('Add student')}
           </Button>
         }
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <MiniKpi icon={<Users size={15} />} label="Active students" value={`${summary?.kpis.activeStudents ?? '—'}`} />
-        <MiniKpi icon={<Zap size={15} />} label="On the waitlist" value={`${waitlisted}`} />
-        <MiniKpi icon={<MessageCircle size={15} />} label="WhatsApp opt-in" value={all.length ? percent((optedIn / all.length) * 100) : '—'} />
-        <MiniKpi icon={<BadgeCheck size={15} />} label="Average level" value={all.length ? avgLevel.toFixed(2) : '—'} />
+        <MiniKpi icon={<Users size={15} />} label={t('Active students')} value={`${summary?.kpis.activeStudents ?? '—'}`} />
+        <MiniKpi icon={<Zap size={15} />} label={t('On the waitlist')} value={`${waitlisted}`} />
+        <MiniKpi icon={<MessageCircle size={15} />} label={t('WhatsApp opt-in')} value={all.length ? percent((optedIn / all.length) * 100) : '—'} />
+        <MiniKpi icon={<BadgeCheck size={15} />} label={t('Average level')} value={all.length ? avgLevel.toFixed(2) : '—'} />
       </div>
 
       <div className="card flex flex-col gap-3 p-3.5 lg:flex-row lg:items-center lg:justify-between">
@@ -101,7 +105,7 @@ export default function StudentsPage() {
           <TextInput
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search name or phone"
+            placeholder={t('Search name or phone')}
             className="h-10 pl-9"
           />
         </div>
@@ -110,30 +114,30 @@ export default function StudentsPage() {
             value={status}
             onChange={setStatus}
             options={[
-              { value: 'all', label: 'All' },
-              { value: 'active', label: 'Active' },
-              { value: 'paused', label: 'Paused' },
-              { value: 'archived', label: 'Archived' },
+              { value: 'all', label: t('All') },
+              { value: 'active', label: t('Active') },
+              { value: 'paused', label: t('Paused') },
+              { value: 'archived', label: t('Archived') },
             ]}
           />
           <Select value={levelBand} onChange={(event) => setLevelBand(event.target.value)} className="h-10 w-[150px] text-[12px]">
-            <option value="all">All levels</option>
-            <option value="1-2">Level 1–2</option>
-            <option value="2-3">Level 2–3</option>
-            <option value="3-4">Level 3–4</option>
-            <option value="4-5">Level 4–5</option>
+            <option value="all">{t('All levels')}</option>
+            <option value="1-2">{t('Level 1–2')}</option>
+            <option value="2-3">{t('Level 2–3')}</option>
+            <option value="3-4">{t('Level 3–4')}</option>
+            <option value="4-5">{t('Level 4–5')}</option>
           </Select>
         </div>
       </div>
 
       <div className="card overflow-hidden">
         <div className="hidden grid-cols-[1.6fr_0.55fr_0.6fr_0.65fr_0.9fr_0.7fr] gap-3 border-b border-line bg-moss-50/50 px-4 py-2.5 text-[9.5px] font-extrabold uppercase tracking-[0.12em] text-ink-600/50 lg:grid">
-          <span>Student</span>
-          <span>Level</span>
-          <span>Credits</span>
-          <span>Show up</span>
-          <span>Next lesson</span>
-          <span className="text-right">Status</span>
+          <span>{t('Student')}</span>
+          <span>{t('Level')}</span>
+          <span>{t('Credits')}</span>
+          <span>{t('Show up')}</span>
+          <span>{t('Next lesson')}</span>
+          <span className="text-right">{t('Status')}</span>
         </div>
 
         {isLoading ? (
@@ -145,11 +149,11 @@ export default function StudentsPage() {
         ) : all.length === 0 ? (
           <EmptyState
             icon={<Users size={20} />}
-            title="No students match"
-            description="Try a different search or clear the filters."
+            title={t('No students match')}
+            description={t('Try a different search or clear the filters.')}
             action={
               <Button variant="secondary" size="sm" onClick={() => { setSearch(''); setStatus('all'); setLevelBand('all'); }}>
-                Clear filters
+                {t('Clear filters')}
               </Button>
             }
           />
@@ -168,12 +172,12 @@ export default function StudentsPage() {
                     <div className="flex items-center gap-1.5">
                       <p className="truncate text-[12.5px] font-extrabold text-ink-950">{student.fullName}</p>
                       {student.waitlisted ? (
-                        <span title="On waitlist" className="size-1.5 rounded-full bg-amber-500" />
+                        <span title={t('On waitlist')} className="size-1.5 rounded-full bg-amber-500" />
                       ) : null}
                     </div>
                     <p className="truncate text-[10.5px] font-semibold text-ink-600/55">
                       {student.phone}
-                      {student.optInAt ? ' · opt-in' : ' · no opt-in'}
+                      {student.optInAt ? ` · ${t('opt-in')}` : ` · ${t('no opt-in')}`}
                     </p>
                   </div>
                 </div>
@@ -206,19 +210,23 @@ export default function StudentsPage() {
                 </div>
 
                 <div className="hidden text-[11px] font-semibold text-ink-600/65 lg:block">
-                  {student.nextLessonAt ? dateLong(student.nextLessonAt, timezone) : '—'}
+                  {student.nextLessonAt ? dateLong(student.nextLessonAt, timezone, locale) : '—'}
                 </div>
 
                 <div className="flex items-center justify-end gap-2">
-                  <Badge tone={statusTone(student.status)}>{statusLabel(student.status)}</Badge>
+                  <Badge tone={statusTone(student.status)}>{statusLabel(student.status, locale)}</Badge>
                 </div>
               </button>
             ))}
           </div>
         )}
         <div className="flex items-center justify-between border-t border-line bg-moss-50/40 px-4 py-2.5 text-[10.5px] font-bold text-ink-600/55">
-          <span>{all.length} students shown</span>
-          <span>{money(summary?.kpis.recoveredValueCents ?? 0, currency, true)} recovered this month</span>
+          <span>{t('{count} students shown', { count: all.length })}</span>
+          <span>
+            {t('{value} recovered this month', {
+              value: money(summary?.kpis.recoveredValueCents ?? 0, currency, true, locale),
+            })}
+          </span>
         </div>
       </div>
 
@@ -264,10 +272,11 @@ function AddStudentModal({
   onCreated: (id: string) => Promise<void> | void;
 }) {
   const toast = useToast();
+  const { t } = useI18n();
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({
     fullName: '',
-    phone: '+39 ',
+    phone: '+34 ',
     email: '',
     level: 3,
     credits: 0,
@@ -297,7 +306,7 @@ function AddStudentModal({
         preferredTimeEnd: form.end,
         notes: form.notes.trim() || null,
       })) as { id: string };
-      toast.success('Student added', 'They can now be booked and receive WhatsApp reminders.');
+      toast.success(t('Student added'), t('They can now be booked and receive WhatsApp reminders.'));
       await onCreated(created.id);
       onClose();
       setForm({
@@ -313,7 +322,7 @@ function AddStudentModal({
         notes: '',
       });
     } catch (error) {
-      toast.error('Could not add student', error instanceof Error ? error.message : undefined);
+      toast.error(t('Could not add student'), error instanceof Error ? error.message : undefined);
     } finally {
       setLoading(false);
     }
@@ -323,50 +332,50 @@ function AddStudentModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Add a student"
-      description="Opt-in confirms they have agreed to receive WhatsApp messages."
+      title={t('Add a student')}
+      description={t('Opt-in confirms they have agreed to receive WhatsApp messages.')}
       width="lg"
       footer={
         <>
           <Button variant="ghost" size="md" onClick={onClose} type="button">
-            Cancel
+            {t('Cancel')}
           </Button>
           <Button variant="primary" size="md" type="submit" form="add-student" loading={loading}>
-            <Plus size={15} /> Add student
+            <Plus size={15} /> {t('Add student')}
           </Button>
         </>
       }
     >
       <form id="add-student" onSubmit={submit} className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Full name">
+          <Field label={t('Full name')}>
             <TextInput value={form.fullName} onChange={(event) => set('fullName', event.target.value)} required minLength={2} placeholder="Sofia Rossi" />
           </Field>
-          <Field label="WhatsApp number" hint="Include country code.">
-            <TextInput value={form.phone} onChange={(event) => set('phone', event.target.value)} required placeholder="+39 340 123 4567" />
+          <Field label={t('WhatsApp number')} hint={t('Include country code.')}>
+            <TextInput value={form.phone} onChange={(event) => set('phone', event.target.value)} required placeholder="+34 340 123 4567" />
           </Field>
-          <Field label="Email">
+          <Field label={t('Email')}>
             <TextInput type="email" value={form.email} onChange={(event) => set('email', event.target.value)} placeholder="optional@email.com" />
           </Field>
-          <Field label="Level (1–5)">
+          <Field label={t('Level (1–5)')}>
             <TextInput type="number" min={1} max={5} step={0.1} value={form.level} onChange={(event) => set('level', Number(event.target.value))} />
           </Field>
-          <Field label="Opening credits">
+          <Field label={t('Opening credits')}>
             <TextInput type="number" min={0} max={200} value={form.credits} onChange={(event) => set('credits', Number(event.target.value))} />
           </Field>
           <div className="flex items-end pb-1">
             <div className="flex w-full items-center justify-between rounded-xl border border-line bg-white px-3.5 py-2.5">
               <div>
-                <p className="text-[11px] font-extrabold">WhatsApp opt-in</p>
-                <p className="text-[10px] text-ink-600/55">GDPR consent on file</p>
+                <p className="text-[11px] font-extrabold">{t('WhatsApp opt-in')}</p>
+                <p className="text-[10px] text-ink-600/55">{t('GDPR consent on file')}</p>
               </div>
-              <Toggle checked={form.optIn} onChange={(value) => set('optIn', value)} label="WhatsApp opt-in" />
+              <Toggle checked={form.optIn} onChange={(value) => set('optIn', value)} label={t('WhatsApp opt-in')} />
             </div>
           </div>
         </div>
 
         <div>
-          <span className="label">Preferred days</span>
+          <span className="label">{t('Preferred days')}</span>
           <div className="flex flex-wrap gap-1.5">
             {dayLabels.map((label, index) => {
               const day = index + 1;
@@ -381,7 +390,7 @@ function AddStudentModal({
                     active ? 'border-ink-950 bg-ink-950 text-white' : 'border-line bg-white text-ink-700 hover:bg-moss-50',
                   )}
                 >
-                  {label}
+                  {t(label)}
                 </button>
               );
             })}
@@ -389,15 +398,15 @@ function AddStudentModal({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Preferred window start">
+          <Field label={t('Preferred window start')}>
             <TextInput type="time" value={form.start} onChange={(event) => set('start', event.target.value)} />
           </Field>
-          <Field label="Preferred window end">
+          <Field label={t('Preferred window end')}>
             <TextInput type="time" value={form.end} onChange={(event) => set('end', event.target.value)} />
           </Field>
         </div>
-        <Field label="Notes">
-          <Textarea value={form.notes} onChange={(event) => set('notes', event.target.value)} placeholder="Injuries, goals, availability..." />
+        <Field label={t('Notes')}>
+          <Textarea value={form.notes} onChange={(event) => set('notes', event.target.value)} placeholder={t('Injuries, goals, availability...')} />
         </Field>
       </form>
     </Modal>

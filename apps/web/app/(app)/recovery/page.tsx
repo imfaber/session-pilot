@@ -21,6 +21,7 @@ import { api } from '@/lib/api';
 import { dateLong, money, percent, relative, timeRange, titleCase } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { useSession } from '@/components/session';
+import { useI18n } from '@/components/locale';
 import { LessonDrawer } from '@/components/lesson-drawer';
 import {
   Avatar,
@@ -37,6 +38,7 @@ import { useToast } from '@/components/toast';
 
 export default function RecoveryPage() {
   const { me } = useSession();
+  const { locale, t } = useI18n();
   const toast = useToast();
   const timezone = me.tenant.timezone;
   const currency = me.tenant.currency;
@@ -67,10 +69,15 @@ export default function RecoveryPage() {
     setBusy(offerId);
     try {
       await api.post(`/recovery/offers/${offerId}/${action}`);
-      toast.success(action === 'accept' ? 'Candidate accepted' : 'Candidate declined', action === 'decline' ? 'The next ranked student is being offered the seat.' : 'The seat is filled and the booking is confirmed.');
+      toast.success(
+        action === 'accept' ? t('Candidate accepted') : t('Candidate declined'),
+        action === 'decline'
+          ? t('The next ranked student is being offered the seat.')
+          : t('The seat is filled and the booking is confirmed.'),
+      );
       await refresh();
     } catch (error) {
-      toast.error('Offer update failed', error instanceof Error ? error.message : undefined);
+      toast.error(t('Offer update failed'), error instanceof Error ? error.message : undefined);
     } finally {
       setBusy(null);
     }
@@ -80,10 +87,13 @@ export default function RecoveryPage() {
     setBusy(campaignId);
     try {
       const result = (await api.post(`/recovery/campaigns/${campaignId}/retry`)) as { id?: string } | null;
-      toast.success(result ? 'New cascade started' : 'No vacancy left', result ? 'Fresh offers are going out.' : 'This lesson may already be full.');
+      toast.success(
+        result ? t('New cascade started') : t('No vacancy left'),
+        result ? t('Fresh offers are going out.') : t('This lesson may already be full.'),
+      );
       await refresh();
     } catch (error) {
-      toast.error('Retry failed', error instanceof Error ? error.message : undefined);
+      toast.error(t('Retry failed'), error instanceof Error ? error.message : undefined);
     } finally {
       setBusy(null);
     }
@@ -95,21 +105,41 @@ export default function RecoveryPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Revenue protection"
-        title="Slot recovery desk"
-        description="When a seat is cancelled, the Pilot ranks waitlisted students by level fit, availability and reliability, then offers it to one student at a time with a countdown."
+        eyebrow={t('Revenue protection')}
+        title={t('Slot recovery desk')}
+        description={t(
+          'When a seat is cancelled, the Pilot ranks waitlisted students by level fit, availability and reliability, then offers it to one student at a time with a countdown.',
+        )}
         actions={
           <Button variant="secondary" size="md" loading={refreshing} onClick={refresh}>
-            <RefreshCcw size={15} /> Refresh
+            <RefreshCcw size={15} /> {t('Refresh')}
           </Button>
         }
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric icon={<CheckCircle2 size={15} />} label="Slots recovered" value={`${m?.filled ?? 0}`} detail="this month" tone="lime" />
-        <Metric icon={<TrendingUp size={15} />} label="Recovery rate" value={m ? percent(m.recoveryRate) : '—'} detail={`${m?.total ?? 0} campaigns`} tone="mint" />
-        <Metric icon={<Sparkles size={15} />} label="Revenue protected" value={m ? money(m.valueCents, currency) : '—'} detail="recovered seat value" tone="sand" />
-        <Metric icon={<TimerReset size={15} />} label="Average fill time" value={m ? `${m.avgMinutesToFill} min` : '—'} detail="first acceptance" tone="paper" />
+        <Metric icon={<CheckCircle2 size={15} />} label={t('Slots recovered')} value={`${m?.filled ?? 0}`} detail={t('this month')} tone="lime" />
+        <Metric
+          icon={<TrendingUp size={15} />}
+          label={t('Recovery rate')}
+          value={m ? percent(m.recoveryRate) : '—'}
+          detail={t('{count} campaigns', { count: m?.total ?? 0 })}
+          tone="mint"
+        />
+        <Metric
+          icon={<Sparkles size={15} />}
+          label={t('Revenue protected')}
+          value={m ? money(m.valueCents, currency, false, locale) : '—'}
+          detail={t('recovered seat value')}
+          tone="sand"
+        />
+        <Metric
+          icon={<TimerReset size={15} />}
+          label={t('Average fill time')}
+          value={m ? `${m.avgMinutesToFill} min` : '—'}
+          detail={t('first acceptance')}
+          tone="paper"
+        />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[1.6fr_1fr]">
@@ -117,11 +147,13 @@ export default function RecoveryPage() {
           <div className="flex items-center justify-between">
             <div>
               <p className="eyebrow flex items-center gap-1.5 text-amber-700/70">
-                <span className="size-1.5 animate-pulse rounded-full bg-amber-500" /> Live cascade
+                <span className="size-1.5 animate-pulse rounded-full bg-amber-500" /> {t('Live cascade')}
               </p>
-              <h2 className="mt-1 text-[18px] font-extrabold tracking-[-0.03em]">Active campaigns</h2>
+              <h2 className="mt-1 text-[18px] font-extrabold tracking-[-0.03em]">{t('Active campaigns')}</h2>
             </div>
-            <Badge tone={campaigns.length > 0 ? 'amber' : 'green'}>{campaigns.length} open</Badge>
+            <Badge tone={campaigns.length > 0 ? 'amber' : 'green'}>
+              {t('{count} campaigns open', { count: campaigns.length })}
+            </Badge>
           </div>
 
           {pipeline.isLoading ? (
@@ -133,8 +165,10 @@ export default function RecoveryPage() {
             <div className="card">
               <EmptyState
                 icon={<Zap size={20} />}
-                title="No seats need recovery"
-                description="When a booking is cancelled inside the cancellation window, the cascade ranks candidates and sends the first WhatsApp offer automatically."
+                title={t('No seats need recovery')}
+                description={t(
+                  'When a booking is cancelled inside the cancellation window, the cascade ranks candidates and sends the first WhatsApp offer automatically.',
+                )}
               />
             </div>
           ) : (
@@ -147,20 +181,24 @@ export default function RecoveryPage() {
                   <div className="flex flex-col gap-3 border-b border-line bg-moss-50/40 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge tone="amber">{titleCase(campaign.reason)}</Badge>
+                        <Badge tone="amber">{titleCase(campaign.reason, locale)}</Badge>
                         <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-ink-600/50">
-                          opened {relative(campaign.createdAt)}
+                          {t('opened {time}', { time: relative(campaign.createdAt, locale) })}
                         </span>
                       </div>
                       <p className="mt-1 truncate text-[14px] font-extrabold tracking-[-0.015em]">{campaign.lesson.title}</p>
                       <p className="text-[11px] font-semibold text-ink-600/65">
-                        {dateLong(campaign.lesson.startsAt, timezone)} · {timeRange(campaign.lesson.startsAt, campaign.lesson.endsAt, timezone)} ·{' '}
-                        {campaign.lesson.resource ?? 'Court TBC'} · {money(campaign.lesson.priceCents, currency)}
+                        {dateLong(campaign.lesson.startsAt, timezone, locale)} ·{' '}
+                        {timeRange(campaign.lesson.startsAt, campaign.lesson.endsAt, timezone)} ·{' '}
+                        {campaign.lesson.resource ?? t('Court TBC')} ·{' '}
+                        {money(campaign.lesson.priceCents, currency, false, locale)}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
                       <div className="rounded-xl border border-amber-200 bg-white px-3 py-1.5 text-center">
-                        <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-ink-600/50">Offer expires</p>
+                        <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-ink-600/50">
+                          {t('Offer expires')}
+                        </p>
                         <p className="text-[14px] font-extrabold tabular-nums text-ink-950">
                           {campaign.currentOffer ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '—'}
                         </p>
@@ -169,7 +207,7 @@ export default function RecoveryPage() {
                         type="button"
                         onClick={() => setOpenLessonId(campaign.lesson.id)}
                         className="grid size-9 place-items-center rounded-xl border border-line bg-white text-ink-700 transition hover:bg-moss-50"
-                        aria-label="Open lesson"
+                        aria-label={t('Open lesson')}
                       >
                         <ArrowUpRight size={15} />
                       </button>
@@ -183,8 +221,10 @@ export default function RecoveryPage() {
                           <XCircle size={12} />
                         </span>
                         <div>
-                          <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-ink-600/50">Vacated by</p>
-                          <p className="text-[11.5px] font-extrabold">{campaign.originalStudent?.name ?? 'Unknown'}</p>
+                          <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-ink-600/50">
+                            {t('Vacated by')}
+                          </p>
+                          <p className="text-[11.5px] font-extrabold">{campaign.originalStudent?.name ?? t('Unknown')}</p>
                         </div>
                       </div>
                       <ArrowRight size={16} className="text-ink-600/30" />
@@ -193,12 +233,20 @@ export default function RecoveryPage() {
                           <ArrowUpRight size={12} />
                         </span>
                         <div>
-                          <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-ink-600/50">Current offer</p>
+                          <p className="text-[8.5px] font-extrabold uppercase tracking-[0.1em] text-ink-600/50">
+                            {t('Current offer')}
+                          </p>
                           <p className="text-[11.5px] font-extrabold">
-                            {campaign.currentOffer?.studentName ?? 'Ranking candidates'}
+                            {campaign.currentOffer?.studentName ?? t('Ranking candidates')}
                             {campaign.currentOffer ? (
                               <span className="ml-1 font-semibold text-ink-600/60">
-                                · L{campaign.currentOffer.studentLevel?.toFixed(1)} · {campaign.currentOffer.creditBalance ?? 0} credits
+                                · L{campaign.currentOffer.studentLevel?.toFixed(1)} ·{' '}
+                                {t(
+                                  (campaign.currentOffer.creditBalance ?? 0) === 1
+                                    ? '{count} credit'
+                                    : '{count} credits',
+                                  { count: campaign.currentOffer.creditBalance ?? 0 },
+                                )}
                               </span>
                             ) : null}
                           </p>
@@ -213,7 +261,7 @@ export default function RecoveryPage() {
                               loading={busy === campaign.currentOffer.id}
                               onClick={() => respond(campaign.currentOffer!.id, 'decline')}
                             >
-                              <XCircle size={13} /> Decline
+                              <XCircle size={13} /> {t('Decline')}
                             </Button>
                             <Button
                               variant="lime"
@@ -221,7 +269,7 @@ export default function RecoveryPage() {
                               loading={busy === campaign.currentOffer.id}
                               onClick={() => respond(campaign.currentOffer!.id, 'accept')}
                             >
-                              <CheckCircle2 size={13} /> Accept
+                              <CheckCircle2 size={13} /> {t('Accept')}
                             </Button>
                           </>
                         ) : (
@@ -231,7 +279,7 @@ export default function RecoveryPage() {
                             loading={busy === campaign.id}
                             onClick={() => retry(campaign.id)}
                           >
-                            <RefreshCcw size={13} /> Retry cascade
+                            <RefreshCcw size={13} /> {t('Retry cascade')}
                           </Button>
                         )}
                       </div>
@@ -239,12 +287,12 @@ export default function RecoveryPage() {
 
                     <div className="mt-3">
                       <p className="mb-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.12em] text-ink-600/50">
-                        Candidate queue · {campaign.candidateCount} ranked
+                        {t('Candidate queue · {count} ranked', { count: campaign.candidateCount })}
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {campaign.offerHistory.length === 0 ? (
                           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink-600/60">
-                            <Spinner className="size-3" /> No offer out yet
+                            <Spinner className="size-3" /> {t('No offer out yet')}
                           </span>
                         ) : (
                           campaign.offerHistory.map((offer) => (
@@ -261,7 +309,9 @@ export default function RecoveryPage() {
                             >
                               <span className="tabular-nums opacity-50">#{offer.rank}</span>
                               {offer.studentName}
-                              <span className="uppercase tracking-[0.06em] opacity-60">{offer.status}</span>
+                              <span className="uppercase tracking-[0.06em] opacity-60">
+                                {statusLabel(offer.status, locale)}
+                              </span>
                             </span>
                           ))
                         )}
@@ -270,10 +320,14 @@ export default function RecoveryPage() {
 
                     <div className="mt-3 flex items-center justify-between text-[10px] font-bold text-ink-600/50">
                       <span className="inline-flex items-center gap-1.5">
-                        <Users size={11} /> {campaign.lesson.seatsTaken}/{campaign.lesson.capacity} seats filled
+                        <Users size={11} />{' '}
+                        {t('{taken}/{capacity} seats filled', {
+                          taken: campaign.lesson.seatsTaken,
+                          capacity: campaign.lesson.capacity,
+                        })}
                       </span>
                       <span className="inline-flex items-center gap-1.5">
-                        <Clock3 size={11} /> Auto-expiry handled by the worker
+                        <Clock3 size={11} /> {t('Auto-expiry handled by the worker')}
                       </span>
                     </div>
                   </div>
@@ -285,14 +339,26 @@ export default function RecoveryPage() {
 
         <div className="space-y-4">
           <div className="card p-4 sm:p-5">
-            <p className="eyebrow">How the cascade works</p>
-            <h2 className="mt-1 text-[17px] font-extrabold tracking-[-0.025em]">First to accept wins</h2>
+            <p className="eyebrow">{t('How the cascade works')}</p>
+            <h2 className="mt-1 text-[17px] font-extrabold tracking-[-0.025em]">{t('First to accept wins')}</h2>
             <ol className="mt-3 space-y-3">
               {[
-                { title: 'Seat opens', body: 'A cancellation inside the window creates a campaign and unlocks the seat atomically.' },
-                { title: 'Candidates ranked', body: 'Level fit first, then preferred days, attendance and credit balance.' },
-                { title: 'One offer at a time', body: 'The top student gets a WhatsApp offer with a 15-minute countdown.' },
-                { title: 'Cascade on decline', body: 'Declines and expiries immediately offer the seat to the next candidate.' },
+                {
+                  title: t('Seat opens'),
+                  body: t('A cancellation inside the window creates a campaign and unlocks the seat atomically.'),
+                },
+                {
+                  title: t('Candidates ranked'),
+                  body: t('Level fit first, then preferred days, attendance and credit balance.'),
+                },
+                {
+                  title: t('One offer at a time'),
+                  body: t('The top student gets a WhatsApp offer with a 15-minute countdown.'),
+                },
+                {
+                  title: t('Cascade on decline'),
+                  body: t('Declines and expiries immediately offer the seat to the next candidate.'),
+                },
               ].map((step, index) => (
                 <li key={step.title} className="flex gap-2.5">
                   <span className="grid size-6 shrink-0 place-items-center rounded-full bg-ink-950 text-[10px] font-extrabold text-lime-300">
@@ -310,17 +376,18 @@ export default function RecoveryPage() {
           <div className="card bg-ink-950 p-4 text-white sm:p-5">
             <div className="flex items-center gap-2">
               <Sparkles size={15} className="text-lime-300" />
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-white/50">Pilot tip</p>
+              <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-white/50">{t('Pilot tip')}</p>
             </div>
             <p className="mt-2 text-[12.5px] leading-relaxed text-white/75">
-              Offers convert best when the level tolerance stays tight. Widen it only for junior sessions where
-              mixing levels is intentional.
+              {t(
+                'Offers convert best when the level tolerance stays tight. Widen it only for junior sessions where mixing levels is intentional.',
+              )}
             </p>
             <Link
               href="/settings"
               className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-extrabold text-lime-300 hover:text-lime-200"
             >
-              Tune tolerance <ArrowRight size={12} />
+              {t('Tune tolerance')} <ArrowRight size={12} />
             </Link>
           </div>
         </div>
@@ -329,18 +396,18 @@ export default function RecoveryPage() {
       <div className="card overflow-hidden">
         <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
           <div>
-            <p className="eyebrow">Ledger</p>
-            <h2 className="mt-0.5 text-[16px] font-extrabold tracking-[-0.02em]">Campaign history</h2>
+            <p className="eyebrow">{t('Ledger')}</p>
+            <h2 className="mt-0.5 text-[16px] font-extrabold tracking-[-0.02em]">{t('Campaign history')}</h2>
           </div>
-          <Badge tone="neutral">{history.data?.length ?? 0} closed</Badge>
+          <Badge tone="neutral">{t('{count} closed', { count: history.data?.length ?? 0 })}</Badge>
         </div>
         <div className="hidden grid-cols-[1.5fr_1fr_0.8fr_0.6fr_0.6fr_0.7fr] gap-3 border-b border-line bg-moss-50/40 px-4 py-2 text-[9px] font-extrabold uppercase tracking-[0.12em] text-ink-600/50 lg:grid">
-          <span>Lesson</span>
-          <span>Replacement</span>
-          <span>Reason</span>
-          <span>Fill time</span>
-          <span>Value</span>
-          <span className="text-right">Status</span>
+          <span>{t('Lesson')}</span>
+          <span>{t('Replacement')}</span>
+          <span>{t('Reason')}</span>
+          <span>{t('Fill time')}</span>
+          <span>{t('Value')}</span>
+          <span className="text-right">{t('Status')}</span>
         </div>
         {history.isLoading ? (
           <div className="space-y-2 p-3">
@@ -349,7 +416,7 @@ export default function RecoveryPage() {
             ))}
           </div>
         ) : (history.data ?? []).length === 0 ? (
-          <EmptyState icon={<Zap size={18} />} title="No campaigns yet" />
+          <EmptyState icon={<Zap size={18} />} title={t('No campaigns yet')} />
         ) : (
           <div className="divide-y divide-line/70">
             {(history.data ?? []).map((entry) => (
@@ -359,7 +426,9 @@ export default function RecoveryPage() {
               >
                 <div className="min-w-0">
                   <p className="truncate text-[12px] font-extrabold">{entry.lessonTitle}</p>
-                  <p className="text-[10px] font-semibold text-ink-600/55">{dateLong(entry.startsAt, timezone)}</p>
+                  <p className="text-[10px] font-semibold text-ink-600/55">
+                    {dateLong(entry.startsAt, timezone, locale)}
+                  </p>
                 </div>
                 <div className="hidden min-w-0 items-center gap-1.5 lg:flex">
                   {entry.recoveredStudent ? (
@@ -368,16 +437,20 @@ export default function RecoveryPage() {
                       <span className="truncate text-[11px] font-bold">{entry.recoveredStudent}</span>
                     </>
                   ) : (
-                    <span className="text-[11px] font-semibold text-ink-600/45">No replacement</span>
+                    <span className="text-[11px] font-semibold text-ink-600/45">{t('No replacement')}</span>
                   )}
                 </div>
-                <span className="hidden text-[10.5px] font-semibold text-ink-600/65 lg:block">{titleCase(entry.reason)}</span>
+                <span className="hidden text-[10.5px] font-semibold text-ink-600/65 lg:block">
+                  {titleCase(entry.reason, locale)}
+                </span>
                 <span className="hidden text-[11px] font-bold tabular-nums text-ink-700 lg:block">
                   {entry.minutesToFill !== null ? `${entry.minutesToFill} min` : '—'}
                 </span>
-                <span className="hidden text-[11px] font-bold tabular-nums lg:block">{money(entry.priceCents, currency)}</span>
+                <span className="hidden text-[11px] font-bold tabular-nums lg:block">
+                  {money(entry.priceCents, currency, false, locale)}
+                </span>
                 <div className="flex justify-end">
-                  <Badge tone={statusTone(entry.status)}>{statusLabel(entry.status)}</Badge>
+                  <Badge tone={statusTone(entry.status)}>{statusLabel(entry.status, locale)}</Badge>
                 </div>
               </div>
             ))}

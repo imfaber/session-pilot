@@ -6,6 +6,7 @@ import type { Lesson } from '@/lib/types';
 import { timeOf, timeRange } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { Avatar, Badge, statusLabel, statusTone } from './ui';
+import { useI18n } from './locale';
 
 export function LessonRow({
   lesson,
@@ -18,6 +19,7 @@ export function LessonRow({
   compact?: boolean;
   onOpen?: (lesson: Lesson) => void;
 }) {
+  const { locale, t } = useI18n();
   const active = lesson.participants.filter((participant) => participant.status !== 'cancelled');
   const content = (
     <>
@@ -32,7 +34,7 @@ export function LessonRow({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <p className="truncate text-[13px] font-extrabold tracking-[-0.01em] text-ink-950">{lesson.title}</p>
-          <Badge tone={statusTone(lesson.status)}>{statusLabel(lesson.status)}</Badge>
+          <Badge tone={statusTone(lesson.status)}>{statusLabel(lesson.status, locale)}</Badge>
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-ink-600/65">
           <span className="inline-flex items-center gap-1">
@@ -73,7 +75,7 @@ export function LessonRow({
             'grid h-7 min-w-7 place-items-center rounded-lg px-1.5 text-[11px] font-extrabold tabular-nums',
             lesson.openSeats > 0 ? 'bg-amber-50 text-amber-700' : 'bg-moss-100 text-ink-700',
           )}
-          title={`${lesson.seatsTaken}/${lesson.capacity} seats`}
+          title={t('{taken}/{capacity} seats', { taken: lesson.seatsTaken, capacity: lesson.capacity })}
         >
           {lesson.seatsTaken}/{lesson.capacity}
         </span>

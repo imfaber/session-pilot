@@ -51,6 +51,7 @@ describe('WhatsApp webhook flows', () => {
       student,
       body: 'Confirm',
       buttonId,
+      kind: 'button',
       waMessageId: `wamid.confirm.${participant.participant_id}`,
     });
 
@@ -77,6 +78,7 @@ describe('WhatsApp webhook flows', () => {
       student,
       body: 'Confirm',
       buttonId,
+      kind: 'button',
       waMessageId: `wamid.confirm.${participant.participant_id}`,
     });
     expect(duplicate).toMatchObject({ duplicate: true, action: 'ignored' });
@@ -103,6 +105,7 @@ describe('WhatsApp webhook flows', () => {
       student,
       body: 'Cancel',
       buttonId,
+      kind: 'button',
       waMessageId: `wamid.cancel.${participant.participant_id}`,
     });
 

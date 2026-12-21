@@ -24,6 +24,7 @@ export interface Me {
     plan: string;
     timezone: string;
     currency: string;
+    locale: 'en' | 'es';
     whatsappConnected: boolean;
     whatsappPhone: string | null;
     preset: SectorPreset;
@@ -319,6 +320,7 @@ export interface SettingsResponse {
     sector: string;
     timezone: string;
     currency: string;
+    locale: 'en' | 'es';
     plan: string;
     reminderHours: number;
     cancellationWindowHours: number;

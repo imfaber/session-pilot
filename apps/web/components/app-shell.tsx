@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import useSWR from 'swr';
+import useSWR, { mutate as mutateCache } from 'swr';
 import {
   Bell,
   CalendarDays,
@@ -25,17 +25,19 @@ import { api } from '@/lib/api';
 import type { Conversation, Notification } from '@/lib/types';
 import { cn } from '@/lib/cn';
 import { relative } from '@/lib/format';
+import { localeTag, type Locale } from '@/lib/i18n';
 import { SessionProvider, useSession } from './session';
 import { Avatar, Badge, Button, Spinner } from './ui';
 import { useToast } from './toast';
+import { LanguageSwitcher, useI18n } from './locale';
 
 const nav = [
-  { href: '/overview', label: 'Overview', icon: LayoutDashboard },
-  { href: '/calendar', label: 'Calendar', icon: CalendarDays },
-  { href: '/students', label: 'Students', icon: Users },
-  { href: '/recovery', label: 'Recovery', icon: Zap },
-  { href: '/inbox', label: 'WhatsApp', icon: MessageCircle },
-  { href: '/settings', label: 'Settings', icon: SettingsIcon },
+  { href: '/overview', labelKey: 'Overview', icon: LayoutDashboard },
+  { href: '/calendar', labelKey: 'Calendar', icon: CalendarDays },
+  { href: '/students', labelKey: 'Students', icon: Users },
+  { href: '/recovery', labelKey: 'Recovery', icon: Zap },
+  { href: '/inbox', labelKey: 'WhatsApp', icon: MessageCircle },
+  { href: '/settings', labelKey: 'Settings', icon: SettingsIcon },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -47,7 +49,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 function Shell({ children }: { children: ReactNode }) {
-  const { me } = useSession();
+  const { me, mutate: mutateSession } = useSession();
+  const { locale, t } = useI18n();
   const pathname = usePathname();
   const router = useRouter();
   const toast = useToast();
@@ -76,7 +79,7 @@ function Shell({ children }: { children: ReactNode }) {
     const update = () => {
       try {
         setClockTime(
-          new Intl.DateTimeFormat('en-GB', {
+          new Intl.DateTimeFormat(localeTag(locale), {
             timeZone: me.tenant.timezone,
             hour: '2-digit',
             minute: '2-digit',
@@ -90,7 +93,7 @@ function Shell({ children }: { children: ReactNode }) {
     update();
     const interval = setInterval(update, 30_000);
     return () => clearInterval(interval);
-  }, [me.tenant.timezone]);
+  }, [me.tenant.timezone, locale]);
 
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
@@ -120,8 +123,17 @@ function Shell({ children }: { children: ReactNode }) {
     try {
       await api.post('/auth/logout');
     } finally {
-      toast.push('Signed out');
+      toast.push(t('Signed out'));
       router.replace('/login');
+    }
+  };
+
+  const persistLocale = async (next: Locale) => {
+    try {
+      await api.patch('/settings', { locale: next });
+      await Promise.all([mutateSession(), mutateCache('/settings')]);
+    } catch (error) {
+      toast.error(t('Could not save settings'), error instanceof Error ? error.message : undefined);
     }
   };
 
@@ -136,7 +148,7 @@ function Shell({ children }: { children: ReactNode }) {
             SessionPilot
           </span>
           <span className="mt-1 block text-[10px] font-bold uppercase tracking-[0.16em] text-white/40">
-            Operations
+            {t('Operations')}
           </span>
         </span>
       </Link>
@@ -161,7 +173,7 @@ function Shell({ children }: { children: ReactNode }) {
                 strokeWidth={2.1}
                 className={cn(active ? 'text-lime-300' : 'text-white/40 group-hover:text-white/70')}
               />
-              <span className="flex-1">{item.label}</span>
+              <span className="flex-1">{t(item.labelKey)}</span>
               {item.href === '/inbox' && unread > 0 ? (
                 <span className="grid min-w-5 place-items-center rounded-full bg-lime-400 px-1.5 py-0.5 text-[10px] font-extrabold text-ink-950">
                   {unread}
@@ -181,12 +193,13 @@ function Shell({ children }: { children: ReactNode }) {
             <Radio size={13} className="text-lime-300" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[11.5px] font-extrabold text-white">WhatsApp connected</p>
-            <p className="truncate text-[10.5px] text-white/45">{me.tenant.whatsappPhone ?? 'Simulator'}</p>
+            <p className="truncate text-[11.5px] font-extrabold text-white">{t('WhatsApp connected')}</p>
+            <p className="truncate text-[10.5px] text-white/45">{me.tenant.whatsappPhone ?? t('Simulator')}</p>
           </div>
         </div>
         <div className="mt-2.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-lime-300/80">
-          <span className="size-1.5 rounded-full bg-lime-400" /> Live · {me.tenant.timezone.split('/')[1]?.replace(/_/g, ' ')}
+          <span className="size-1.5 rounded-full bg-lime-400" />{' '}
+          {t('Live · {zone}', { zone: me.tenant.timezone.split('/')[1]?.replace(/_/g, ' ') ?? '' })}
         </div>
       </div>
 
@@ -212,14 +225,14 @@ function Shell({ children }: { children: ReactNode }) {
               href="/settings"
               className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[12.5px] font-bold text-ink-800 transition hover:bg-moss-50"
             >
-              <SettingsIcon size={14} /> Workspace settings
+              <SettingsIcon size={14} /> {t('Workspace settings')}
             </Link>
             <button
               type="button"
               onClick={logout}
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-bold text-red-600 transition hover:bg-red-50"
             >
-              <LogOut size={14} /> Sign out
+              <LogOut size={14} /> {t('Sign out')}
             </button>
           </div>
         ) : null}
@@ -237,7 +250,7 @@ function Shell({ children }: { children: ReactNode }) {
             type="button"
             className="absolute inset-0 bg-ink-950/50 backdrop-blur-sm"
             onClick={() => setMobileOpen(false)}
-            aria-label="Close menu"
+            aria-label={t('Close menu')}
           />
           <aside className="relative h-full w-[272px] bg-ink-950 shadow-2xl animate-rise">{sidebar}</aside>
         </div>
@@ -250,7 +263,7 @@ function Shell({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => setMobileOpen(true)}
               className="grid size-9 place-items-center rounded-xl border border-line bg-white text-ink-800 lg:hidden"
-              aria-label="Open menu"
+              aria-label={t('Open menu')}
             >
               <Menu size={17} />
             </button>
@@ -259,11 +272,12 @@ function Shell({ children }: { children: ReactNode }) {
               <span className="text-[12.5px] font-extrabold text-ink-950">{me.tenant.name}</span>
               <span className="text-ink-600/30">/</span>
               <span className="text-[12.5px] font-semibold capitalize text-ink-600/70">
-                {pathname.split('/')[1] ?? 'overview'}
+                {t(nav.find((item) => item.href === `/${pathname.split('/')[1]}`)?.labelKey ?? 'Overview')}
               </span>
             </div>
 
             <div className="ml-auto flex items-center gap-2">
+              <LanguageSwitcher className="hidden sm:inline-flex" onChange={persistLocale} />
               <span className="hidden items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-[11px] font-bold text-ink-600 md:flex">
                 <span className="size-1.5 rounded-full bg-emerald-500" />
                 {clockTime} · {me.tenant.timezone.split('/')[1]?.replace(/_/g, ' ')}
@@ -274,7 +288,7 @@ function Shell({ children }: { children: ReactNode }) {
                   type="button"
                   onClick={openNotifications}
                   className="relative grid size-9 place-items-center rounded-xl border border-line bg-white text-ink-700 transition hover:bg-moss-50"
-                  aria-label="Notifications"
+                  aria-label={t('Notifications')}
                 >
                   <Bell size={16} />
                   {unreadNotifications > 0 ? (
@@ -286,12 +300,12 @@ function Shell({ children }: { children: ReactNode }) {
                 {notificationsOpen ? (
                   <div className="absolute right-0 top-11 w-[min(92vw,360px)] overflow-hidden rounded-2xl border border-line bg-white shadow-[0_24px_60px_-24px_rgba(10,28,23,0.35)] animate-rise">
                     <div className="flex items-center justify-between border-b border-line px-4 py-3">
-                      <p className="text-[12px] font-extrabold">Notifications</p>
-                      <Badge tone="lime">{notifications?.length ?? 0} events</Badge>
+                      <p className="text-[12px] font-extrabold">{t('Notifications')}</p>
+                      <Badge tone="lime">{t('{count} events', { count: notifications?.length ?? 0 })}</Badge>
                     </div>
                     <div className="max-h-[380px] overflow-y-auto p-1.5">
                       {(notifications ?? []).length === 0 ? (
-                        <p className="px-3 py-6 text-center text-[12px] text-ink-600/60">You're all caught up.</p>
+                        <p className="px-3 py-6 text-center text-[12px] text-ink-600/60">{t("You're all caught up.")}</p>
                       ) : (
                         (notifications ?? []).map((item) => (
                           <div key={item.id} className="flex gap-2.5 rounded-xl px-2.5 py-2.5 hover:bg-moss-50">
@@ -313,7 +327,7 @@ function Shell({ children }: { children: ReactNode }) {
                                 <p className="mt-0.5 text-[11.5px] leading-snug text-ink-600/70">{item.body}</p>
                               ) : null}
                               <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-600/40">
-                                {relative(item.createdAt)}
+                                {relative(item.createdAt, locale)}
                               </p>
                             </div>
                           </div>
@@ -321,7 +335,7 @@ function Shell({ children }: { children: ReactNode }) {
                       )}
                     </div>
                     <div className="flex items-center justify-center gap-1.5 border-t border-line px-3 py-2 text-[10px] font-bold uppercase tracking-[0.12em] text-ink-600/45">
-                      <CheckCheck size={12} /> Auto-marked as read
+                      <CheckCheck size={12} /> {t('Auto-marked as read')}
                     </div>
                   </div>
                 ) : null}
@@ -331,7 +345,7 @@ function Shell({ children }: { children: ReactNode }) {
                 href="/calendar"
                 className="hidden h-9 items-center gap-1.5 rounded-xl bg-ink-950 px-3.5 text-[12px] font-bold text-white transition hover:bg-ink-800 sm:flex"
               >
-                <CalendarDays size={14} /> Schedule
+                <CalendarDays size={14} /> {t('Schedule')}
               </Link>
             </div>
           </div>
@@ -356,7 +370,7 @@ function Shell({ children }: { children: ReactNode }) {
               <span className={cn('grid size-8 place-items-center rounded-xl', active && 'bg-lime-300')}>
                 <Icon size={16} strokeWidth={2.2} />
               </span>
-              {item.label.replace('WhatsApp', 'Inbox')}
+              {item.href === '/inbox' ? t('Inbox') : t(item.labelKey)}
             </Link>
           );
         })}

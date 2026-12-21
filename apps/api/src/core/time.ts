@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon';
+import { localeTag, tr, type Locale } from '../i18n/messages';
 
 export function zone(timezone: string): string {
   return DateTime.now().setZone(timezone).isValid ? timezone : 'UTC';
@@ -28,14 +29,14 @@ export function addMinutes(date: Date, minutes: number): Date {
   return new Date(date.getTime() + minutes * 60 * 1000);
 }
 
-export function localMeta(date: Date | string, timezone: string): {
+export function localMeta(date: Date | string, timezone: string, locale: Locale = 'en'): {
   isoDate: string;
   dayOfWeek: number;
   minutes: number;
   time: string;
   longDate: string;
 } {
-  const local = DateTime.fromJSDate(new Date(date), { zone: zone(timezone) });
+  const local = DateTime.fromJSDate(new Date(date), { zone: zone(timezone) }).setLocale(localeTag(locale));
   return {
     isoDate: local.toISODate() ?? '',
     dayOfWeek: local.weekday,
@@ -60,14 +61,14 @@ export function formatInZone(date: Date | string, timezone: string, format: stri
   return DateTime.fromJSDate(new Date(date), { zone: zone(timezone) }).toFormat(format);
 }
 
-export function relativeTime(date: Date | string, now: Date): string {
+export function relativeTime(date: Date | string, now: Date, locale: Locale = 'en'): string {
   const diff = new Date(date).getTime() - now.getTime();
   const abs = Math.abs(diff);
   const minutes = Math.round(abs / 60000);
-  if (minutes < 1) return 'now';
-  if (minutes < 60) return diff > 0 ? `in ${minutes}m` : `${minutes}m ago`;
+  if (minutes < 1) return tr(locale, 'now');
+  if (minutes < 60) return diff > 0 ? tr(locale, 'in {minutes}m', { minutes }) : tr(locale, '{minutes}m ago', { minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return diff > 0 ? `in ${hours}h` : `${hours}h ago`;
+  if (hours < 24) return diff > 0 ? tr(locale, 'in {hours}h', { hours }) : tr(locale, '{hours}h ago', { hours });
   const days = Math.round(hours / 24);
-  return diff > 0 ? `in ${days}d` : `${days}d ago`;
+  return diff > 0 ? tr(locale, 'in {days}d', { days }) : tr(locale, '{days}d ago', { days });
 }

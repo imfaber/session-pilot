@@ -5,6 +5,7 @@ export interface TenantRow {
   sector: string;
   timezone: string;
   currency: string;
+  locale: string;
   plan: string;
   reminder_hours: number;
   cancellation_window_hours: number;

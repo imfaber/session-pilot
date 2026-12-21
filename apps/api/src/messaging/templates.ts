@@ -1,3 +1,5 @@
+import { tr, type Locale } from '../i18n/messages';
+
 export interface WhatsAppTemplate {
   name: string;
   category: 'UTILITY' | 'MARKETING';
@@ -6,7 +8,13 @@ export interface WhatsAppTemplate {
   buttons: string[];
 }
 
-export const templateCatalog: WhatsAppTemplate[] = [
+const definitions: Array<{
+  name: string;
+  category: 'UTILITY' | 'MARKETING';
+  description: string;
+  bodyExample: string;
+  buttons: string[];
+}> = [
   {
     name: 'lesson_reminder',
     category: 'UTILITY',
@@ -47,5 +55,14 @@ export const templateCatalog: WhatsAppTemplate[] = [
   },
 ];
 
-export const templateByName = (name: string): WhatsAppTemplate | undefined =>
-  templateCatalog.find((template) => template.name === name);
+export function templateCatalog(locale: Locale = 'en'): WhatsAppTemplate[] {
+  return definitions.map((template) => ({
+    ...template,
+    description: tr(locale, template.description),
+    bodyExample: tr(locale, template.bodyExample),
+    buttons: template.buttons.map((button) => tr(locale, button)),
+  }));
+}
+
+export const templateByName = (name: string, locale: Locale = 'en'): WhatsAppTemplate | undefined =>
+  templateCatalog(locale).find((template) => template.name === name);

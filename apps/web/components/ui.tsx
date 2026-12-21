@@ -11,6 +11,8 @@ import {
 } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { hasTranslation, translate, type Locale } from '@/lib/i18n';
+import { useI18n } from './locale';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dark' | 'lime';
 type ButtonSize = 'sm' | 'md' | 'lg';
@@ -123,8 +125,21 @@ export function Field({
   );
 }
 
-export function TextInput({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={cn('input', className)} />;
+export function TextInput({
+  className,
+  suffix,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { suffix?: ReactNode }) {
+  const input = <input {...props} className={cn('input', suffix ? 'pr-12' : undefined, className)} />;
+  if (!suffix) return input;
+  return (
+    <span className="relative block">
+      {input}
+      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] font-extrabold uppercase tracking-[0.08em] text-ink-600/55">
+        {suffix}
+      </span>
+    </span>
+  );
 }
 
 export function Select({ className, children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
@@ -226,6 +241,7 @@ export function Modal({
   width?: 'sm' | 'md' | 'lg' | 'xl';
 }) {
   const id = useId();
+  const { t } = useI18n();
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -245,7 +261,7 @@ export function Modal({
     <div className="fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-6" aria-labelledby={id}>
       <button
         type="button"
-        aria-label="Close dialog"
+        aria-label={t('Close dialog')}
         className="absolute inset-0 bg-ink-950/45 backdrop-blur-[3px] animate-fade"
         onClick={onClose}
       />
@@ -272,7 +288,7 @@ export function Modal({
             type="button"
             onClick={onClose}
             className="grid size-8 shrink-0 place-items-center rounded-full border border-line text-ink-600 transition hover:bg-moss-50"
-            aria-label="Close"
+            aria-label={t('Close')}
           >
             <X size={15} />
           </button>
@@ -418,6 +434,9 @@ export function statusTone(status: string): BadgeTone {
   }
 }
 
-export function statusLabel(status: string): string {
-  return status.replace(/_/g, ' ');
+export function statusLabel(status: string, locale: Locale = 'en'): string {
+  const key = `status.${status}`;
+  if (hasTranslation(locale, key)) return translate(locale, key);
+  if (locale === 'en') return status.replace(/_/g, ' ');
+  return translate(locale, key, undefined) === key ? status.replace(/_/g, ' ') : translate(locale, key);
 }

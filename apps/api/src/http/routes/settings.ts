@@ -3,12 +3,14 @@ import { z } from 'zod';
 import type { AppDeps } from '../../container';
 import { authOf, parse } from '../../http/helpers';
 import { sectorPreset } from '../../domain/sectors';
+import { localizeSectorPreset, normalizeLocale } from '../../i18n/messages';
 import { templateCatalog } from '../../messaging/templates';
 
 export async function settingsRoutes(app: FastifyInstance, deps: AppDeps): Promise<void> {
   app.get('/settings', async (request) => {
     const auth = authOf(request);
     const tenant = await deps.services.dashboard.tenant(auth.tenantId);
+    const locale = normalizeLocale(tenant.locale);
     const usage = await deps.services.dashboard.usage(auth.tenantId);
     return {
       tenant: {
@@ -18,6 +20,7 @@ export async function settingsRoutes(app: FastifyInstance, deps: AppDeps): Promi
         sector: tenant.sector,
         timezone: tenant.timezone,
         currency: tenant.currency,
+        locale,
         plan: tenant.plan,
         reminderHours: tenant.reminder_hours,
         cancellationWindowHours: tenant.cancellation_window_hours,
@@ -26,13 +29,13 @@ export async function settingsRoutes(app: FastifyInstance, deps: AppDeps): Promi
         autoRecovery: tenant.auto_recovery,
         whatsappPhoneNumberId: tenant.whatsapp_phone_number_id,
         whatsappDisplayPhone: tenant.whatsapp_display_phone,
-        preset: sectorPreset(tenant.sector),
+        preset: localizeSectorPreset(sectorPreset(tenant.sector), locale),
       },
       whatsapp: {
         mode: deps.config.whatsappMode,
         connected: deps.config.whatsappMode === 'cloud' || Boolean(tenant.whatsapp_phone_number_id),
         verifyToken: tenant.whatsapp_verify_token ?? deps.config.whatsappVerifyToken,
-        templates: templateCatalog,
+        templates: templateCatalog(locale),
       },
       usage,
       team: (
@@ -57,6 +60,7 @@ export async function settingsRoutes(app: FastifyInstance, deps: AppDeps): Promi
         name: z.string().min(2).max(120).optional(),
         sector: z.enum(['tennis', 'padel', 'pilates', 'music', 'language']).optional(),
         timezone: z.string().max(60).optional(),
+        locale: z.enum(['en', 'es']).optional(),
         plan: z.enum(['solo', 'club', 'school', 'scale']).optional(),
         reminderHours: z.number().int().min(1).max(72).optional(),
         cancellationWindowHours: z.number().int().min(0).max(72).optional(),
@@ -69,13 +73,16 @@ export async function settingsRoutes(app: FastifyInstance, deps: AppDeps): Promi
       request.body,
     );
     const updated = await deps.services.dashboard.updateSettings(auth.tenantId, input);
+    const updatedLocale = normalizeLocale(updated.locale);
     return {
       tenant: updated,
-      preset: sectorPreset(updated.sector),
+      preset: localizeSectorPreset(sectorPreset(updated.sector), updatedLocale),
     };
   });
 
-  app.get('/settings/templates', async () => {
-    return { templates: templateCatalog, mode: deps.config.whatsappMode };
+  app.get('/settings/templates', async (request) => {
+    const auth = authOf(request);
+    const tenant = await deps.services.dashboard.tenant(auth.tenantId);
+    return { templates: templateCatalog(normalizeLocale(tenant.locale)), mode: deps.config.whatsappMode };
   });
 }

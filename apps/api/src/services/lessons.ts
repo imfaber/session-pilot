@@ -13,6 +13,7 @@ import { newId } from '../core/crypto';
 import { cancellationOutcome } from '../domain/cancellation';
 import { levelBalance } from '../domain/levels';
 import { localMeta } from '../core/time';
+import { normalizeLocale, tr } from '../i18n/messages';
 import { audit } from './audit';
 import { applyCreditDelta } from './credits';
 import { notify, notifyTx } from './notifications';
@@ -387,6 +388,7 @@ export class LessonService {
     source: 'dashboard' | 'whatsapp' | 'manager' = 'dashboard',
   ) {
     const now = this.deps.clock.now();
+    const locale = normalizeLocale(tenant.locale);
     const outcome = await this.deps.db.transaction(async (tx) => {
       const lessonResult = await tx.query<LessonRow>(
         'SELECT * FROM lessons WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
@@ -446,13 +448,21 @@ export class LessonService {
       }
 
       const firstName = studentRow.full_name.split(' ')[0];
-      const local = localMeta(lesson.starts_at, tenant.timezone);
+      const local = localMeta(lesson.starts_at, tenant.timezone, locale);
       const creditLine = policy.creditGranted
-        ? ' Your lesson credit is back in your wallet.'
+        ? tr(locale, ' Your lesson credit is back in your wallet.')
         : policy.late
-          ? ` As this was inside the ${tenant.cancellation_window_hours}h window, the credit is not refunded.`
+          ? tr(locale, ' As this was inside the {hours}h window, the credit is not refunded.', {
+              hours: tenant.cancellation_window_hours,
+            })
           : '';
-      const messageBody = `Hi ${firstName}, your spot for ${lesson.title} on ${local.longDate} at ${local.time} is cancelled.${creditLine}`;
+      const messageBody = tr(locale, 'Hi {firstName}, your spot for {title} on {date} at {time} is cancelled.{creditLine}', {
+        firstName,
+        title: lesson.title,
+        date: local.longDate,
+        time: local.time,
+        creditLine,
+      });
       await this.deps.messages.queueOutboundTx(tx, {
         tenantId: tenant.id,
         studentId: participant.student_id,
@@ -461,8 +471,14 @@ export class LessonService {
       await notifyTx(tx, {
         tenantId: tenant.id,
         type: 'recovery',
-        title: `${studentRow.full_name} cancelled ${lesson.title}`,
-        body: `Recovery engine is looking for a replacement for ${local.longDate} at ${local.time}.`,
+        title: tr(locale, '{student} cancelled {title}', {
+          student: studentRow.full_name,
+          title: lesson.title,
+        }),
+        body: tr(locale, 'Recovery engine is looking for a replacement for {date} at {time}.', {
+          date: local.longDate,
+          time: local.time,
+        }),
         link: '/recovery',
       });
       return { policy, student: studentRow, lesson };
@@ -499,16 +515,77 @@ export class LessonService {
         campaignId,
       },
     });
+    const localizedMessage = outcome.policy.late
+      ? tr(locale, 'Cancelled inside the {hours}h window — the lesson credit is not refunded.', {
+          hours: tenant.cancellation_window_hours,
+        })
+      : outcome.policy.creditGranted
+        ? tr(locale, 'Cancelled on time — the lesson credit has been returned to the wallet.')
+        : tr(locale, 'Cancelled on time.');
     return {
       participantId,
       campaignId,
       creditGranted: outcome.policy.creditGranted,
       late: outcome.policy.late,
-      message: outcome.policy.message,
+      message: localizedMessage,
     };
   }
 
+  async remove(tenantId: string, lessonId: string, actor: UserRow | null) {
+    const result = await this.deps.db.transaction(async (tx) => {
+      const existing = await tx.query<LessonRow>(
+        'SELECT * FROM lessons WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+        [tenantId, lessonId],
+      );
+      const lesson = existing.rows[0];
+      if (!lesson) throw notFound('Lesson not found');
+      const bookings = await tx.query<ParticipantRow>(
+        `SELECT * FROM lesson_participants
+         WHERE tenant_id=$1 AND lesson_id=$2 AND status IN ('pending','confirmed') AND credit_applied=true
+         ORDER BY created_at ASC, id ASC
+         FOR UPDATE`,
+        [tenantId, lessonId],
+      );
+      let refundedCredits = 0;
+      for (const participant of bookings.rows) {
+        await applyCreditDelta(tx, {
+          tenantId,
+          studentId: participant.student_id,
+          delta: 1,
+          reason: 'lesson_deleted',
+          referenceType: 'lesson',
+          referenceId: lessonId,
+          createdBy: actor?.id ?? null,
+          metadata: { participantId: participant.id },
+        });
+        refundedCredits += 1;
+      }
+      await tx.query(
+        `UPDATE jobs SET status='cancelled', updated_at=now()
+         WHERE tenant_id=$1 AND type IN ('lesson.reminder','lesson.complete')
+           AND payload->>'lessonId'=$2 AND status IN ('pending','running')`,
+        [tenantId, lessonId],
+      );
+      await tx.query('DELETE FROM lessons WHERE tenant_id=$1 AND id=$2', [tenantId, lessonId]);
+      return { lesson, refundedCredits };
+    });
+    await audit(this.deps.db, {
+      tenantId,
+      actorUserId: actor?.id ?? null,
+      action: 'lesson.deleted',
+      entityType: 'lesson',
+      entityId: lessonId,
+      metadata: {
+        title: result.lesson.title,
+        startsAt: result.lesson.starts_at,
+        refundedCredits: result.refundedCredits,
+      },
+    });
+    return { ok: true, refundedCredits: result.refundedCredits };
+  }
+
   async sendReminders(tenant: TenantRow, lessonId: string, actor: UserRow | null, force = false) {
+    const locale = normalizeLocale(tenant.locale);
     const lesson = await this.get(tenant.id, lessonId);
     if (['cancelled', 'completed'].includes(lesson.status)) {
       throw conflict('Cannot remind participants of a closed lesson');
@@ -522,22 +599,29 @@ export class LessonService {
          ${force ? '' : 'AND lp.reminder_sent_at IS NULL'}`,
       [tenant.id, lessonId],
     );
-    const local = localMeta(lesson.startsAt, tenant.timezone);
+    const local = localMeta(lesson.startsAt, tenant.timezone, locale);
     let sent = 0;
     for (const participant of participants.rows) {
       const firstName = participant.full_name.split(' ')[0];
-      const body = `Hi ${firstName}, quick check for your ${lesson.title} on ${local.longDate} at ${local.time} with ${lesson.coach.name}. Can you make it?`;
+      const body = tr(locale, 'Hi {firstName}, quick check for your {title} on {date} at {time} with {coach}. Can you make it?', {
+        firstName,
+        title: lesson.title,
+        date: local.longDate,
+        time: local.time,
+        coach: lesson.coach.name,
+      });
       await this.deps.messages.sendButtons(
         tenant.id,
         participant.student_id,
         body,
         [
-          { id: `confirm_${participant.id}`, title: 'Confirm' },
-          { id: `cancel_${participant.id}`, title: 'Cancel' },
+          { id: `confirm_${participant.id}`, title: tr(locale, 'Confirm') },
+          { id: `cancel_${participant.id}`, title: tr(locale, 'Cancel') },
         ],
         {
           templateName: 'lesson_reminder',
           templateParams: [firstName, lesson.title, local.longDate, local.time],
+          templateLanguage: locale,
         },
       );
       await this.deps.db.query(
@@ -576,8 +660,11 @@ export class LessonService {
       await notifyTx(tx, {
         tenantId: tenant.id,
         type: 'feedback',
-        title: `How did ${lesson.rows[0].title} go?`,
-        body: 'Calibrate the group with a 10-second level check for each student.',
+        title: tr(normalizeLocale(tenant.locale), 'How did {title} go?', { title: lesson.rows[0].title }),
+        body: tr(
+          normalizeLocale(tenant.locale),
+          'Calibrate the group with a 10-second level check for each student.',
+        ),
         link: '/students',
       });
     });

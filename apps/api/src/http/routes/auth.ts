@@ -27,6 +27,7 @@ export async function authRoutes(app: FastifyInstance, deps: AppDeps): Promise<v
         slug: result.tenant.slug,
         sector: result.tenant.sector,
         plan: result.tenant.plan,
+        locale: result.tenant.locale,
       },
     };
   });

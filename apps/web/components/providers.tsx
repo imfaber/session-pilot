@@ -3,9 +3,17 @@
 import { SWRConfig } from 'swr';
 import type { ReactNode } from 'react';
 import { fetcher } from '@/lib/api';
+import type { Locale } from '@/lib/i18n';
+import { LocaleProvider } from './locale';
 import { ToastProvider } from './toast';
 
-export function Providers({ children }: { children: ReactNode }) {
+export function Providers({
+  initialLocale = 'en',
+  children,
+}: {
+  initialLocale?: Locale;
+  children: ReactNode;
+}) {
   return (
     <SWRConfig
       value={{
@@ -16,7 +24,9 @@ export function Providers({ children }: { children: ReactNode }) {
         keepPreviousData: true,
       }}
     >
-      <ToastProvider>{children}</ToastProvider>
+      <LocaleProvider initialLocale={initialLocale}>
+        <ToastProvider>{children}</ToastProvider>
+      </LocaleProvider>
     </SWRConfig>
   );
 }

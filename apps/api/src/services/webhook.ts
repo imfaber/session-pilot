@@ -11,6 +11,7 @@ import { badRequest, notFound } from '../core/errors';
 import { newId } from '../core/crypto';
 import { computeOnboardingLevel } from '../domain/levels';
 import { localMeta, relativeTime } from '../core/time';
+import { keywords, normalizeLocale, tr } from '../i18n/messages';
 import { normalizePhone } from './students';
 import type { StudentService } from './students';
 import type { LessonService } from './lessons';
@@ -61,7 +62,8 @@ export class WebhookService {
     if (existing) return existing;
     const id = newId();
     const now = this.deps.clock.now();
-    const name = profileName?.trim() || `WhatsApp lead ${phone.slice(-4)}`;
+    const locale = normalizeLocale(tenant.locale);
+    const name = profileName?.trim() || tr(locale, 'WhatsApp lead {last4}', { last4: phone.slice(-4) });
     await this.deps.db.query(
       `INSERT INTO students
         (id, tenant_id, full_name, phone_e164, level, level_source, credit_balance,
@@ -95,8 +97,11 @@ export class WebhookService {
     const student = freshResult.rows[0] ?? input.student;
     const normalized = input.body.trim().toUpperCase();
     const buttonId = input.buttonId?.trim() ?? null;
+    const locale = normalizeLocale(input.tenant.locale);
+    const inList = (words: readonly string[], value: string) => words.includes(value);
+    const mentions = (words: readonly string[]) => words.some((word) => normalized.includes(word));
 
-    if (['STOP', 'UNSUBSCRIBE', 'OPT OUT', 'OPTOUT'].includes(normalized)) {
+    if (inList(keywords.optOut, normalized)) {
       await this.deps.db.query(
         'UPDATE students SET opt_out_at=$1, updated_at=now() WHERE id=$2',
         [this.deps.clock.now(), student.id],
@@ -105,13 +110,16 @@ export class WebhookService {
       await this.deps.messages.queueOutbound({
         tenantId: input.tenant.id,
         studentId: student.id,
-        body: 'You are unsubscribed. You will not receive automated lesson messages. Reply START at any time to opt back in.',
+        body: tr(
+          locale,
+          'You are unsubscribed. You will not receive automated lesson messages. Reply START at any time to opt back in.',
+        ),
         status: 'simulated',
       });
       return { action: 'opted_out' as const };
     }
 
-    if (['START', 'OPT IN', 'OPTIN', 'CIAO', 'HELLO', 'HI'].includes(normalized) && student.opt_out_at) {
+    if (inList(keywords.optIn, normalized) && student.opt_out_at) {
       await this.deps.db.query(
         'UPDATE students SET opt_in_at=$1, opt_out_at=NULL, consent_source=$2, updated_at=now() WHERE id=$3',
         [this.deps.clock.now(), 'whatsapp_optin', student.id],
@@ -136,54 +144,72 @@ export class WebhookService {
       if (result) return result;
     }
 
-    if (['ONBOARDING', 'ASSESSMENT', 'LEVEL TEST', 'START ASSESSMENT'].includes(normalized)) {
+    if (inList(keywords.confirm, normalized)) {
+      return this.confirmParticipant(input.tenant, student, null);
+    }
+    if (inList(keywords.cancel, normalized)) {
+      return this.cancelParticipant(input.tenant, student, null);
+    }
+    if (inList(keywords.accept, normalized)) {
+      return this.acceptOffer(input.tenant, student, null);
+    }
+    if (inList(keywords.decline, normalized)) {
+      return this.declineOffer(input.tenant, student, null);
+    }
+
+    if (inList(keywords.onboarding, normalized)) {
       return this.startOnboarding(input.tenant, student);
     }
-    if (['HELP', 'AIUTO', 'MENU'].includes(normalized)) {
+    if (inList(keywords.help, normalized)) {
       await this.sendHelp(input.tenant, student);
       return { action: 'help' as const };
     }
-    if (['LESSONS', 'NEXT', 'UPCOMING', 'PROSSIME'].includes(normalized)) {
+    if (inList(keywords.upcoming, normalized)) {
       await this.sendUpcoming(input.tenant, student);
       return { action: 'upcoming' as const };
     }
-    if (['CREDITS', 'WALLET', 'SALDO'].includes(normalized)) {
+    if (inList(keywords.wallet, normalized)) {
       await this.deps.messages.sendText(
         input.tenant.id,
         student.id,
-        `You have ${student.credit_balance} lesson credit${student.credit_balance === 1 ? '' : 's'} in your wallet.`,
+        tr(locale, 'You have {count} lesson credit{plural} in your wallet.', {
+          count: student.credit_balance,
+          plural: student.credit_balance === 1 ? '' : 's',
+        }),
       );
       return { action: 'wallet' as const };
     }
-    if (['DONE', 'FEEDBACK'].includes(normalized)) {
+    if (inList(keywords.done, normalized)) {
       await this.deps.messages.sendText(
         input.tenant.id,
         student.id,
-        'Thanks! Your coach can log today\'s level feedback from the SessionPilot dashboard.',
+        tr(locale, "Thanks! Your coach can log today's level feedback from the SessionPilot dashboard."),
       );
       return { action: 'feedback_hint' as const };
     }
 
     // Natural-language shortcuts for the dashboard's quick replies and for
     // students who type a sentence instead of a keyword.
-    const mentions = (...words: string[]) => words.some((word) => normalized.includes(word));
-    if (mentions('CREDIT', 'WALLET', 'SALDO')) {
+    if (mentions(keywords.natural.wallet)) {
       await this.deps.messages.sendText(
         input.tenant.id,
         student.id,
-        `You have ${student.credit_balance} lesson credit${student.credit_balance === 1 ? '' : 's'} in your wallet.`,
+        tr(locale, 'You have {count} lesson credit{plural} in your wallet.', {
+          count: student.credit_balance,
+          plural: student.credit_balance === 1 ? '' : 's',
+        }),
       );
       return { action: 'wallet' as const };
     }
-    if (mentions('CANCEL', 'DISDETTA', 'DISDICI')) {
+    if (mentions(keywords.natural.cancel)) {
       await this.sendUpcoming(input.tenant, student);
       return { action: 'cancel_hint' as const };
     }
-    if (mentions('LESSON', 'UPCOMING', 'WHAT TIME', 'WHEN IS', 'ORARIO', 'NEXT SESSION')) {
+    if (mentions(keywords.natural.upcoming)) {
       await this.sendUpcoming(input.tenant, student);
       return { action: 'upcoming' as const };
     }
-    if (mentions('NEW HERE', 'PLACE ME', 'START ASSESSMENT', 'LEVEL TEST', 'BEGINNER')) {
+    if (mentions(keywords.natural.onboarding)) {
       return this.startOnboarding(input.tenant, student);
     }
 
@@ -223,6 +249,7 @@ export class WebhookService {
   }
 
   private async confirmParticipant(tenant: TenantRow, student: StudentRow, participantId: string | null) {
+    const locale = normalizeLocale(tenant.locale);
     const participant = participantId
       ? await this.findParticipant(tenant.id, student.id, participantId)
       : await this.findLatestReminderParticipant(tenant.id, student.id);
@@ -230,7 +257,10 @@ export class WebhookService {
       await this.deps.messages.sendText(
         tenant.id,
         student.id,
-        'I could not find a pending lesson to confirm. Reply LESSONS to see your upcoming sessions.',
+        tr(
+          locale,
+          'I could not find a pending lesson to confirm. Reply LESSONS to see your upcoming sessions.',
+        ),
       );
       return { action: 'not_found' as const };
     }
@@ -256,11 +286,15 @@ export class WebhookService {
         lesson.id,
       ]);
     }
-    const local = localMeta(lesson.starts_at, tenant.timezone);
+    const local = localMeta(lesson.starts_at, tenant.timezone, locale);
     await this.deps.messages.sendText(
       tenant.id,
       student.id,
-      `Confirmed! ${lesson.title} · ${local.longDate} at ${local.time}. See you there.`,
+      tr(locale, 'Confirmed! {title} · {date} at {time}. See you there.', {
+        title: lesson.title,
+        date: local.longDate,
+        time: local.time,
+      }),
     );
     await this.deps.db.query(
       `INSERT INTO notifications (id, tenant_id, type, title, body, link)
@@ -268,8 +302,12 @@ export class WebhookService {
       [
         newId(),
         tenant.id,
-        `${student.full_name.split(' ')[0]} confirmed`,
-        `${lesson.title} · ${local.longDate} at ${local.time}`,
+        tr(locale, '{student} confirmed', { student: student.full_name.split(' ')[0] }),
+        tr(locale, '{title} · {date} at {time}', {
+          title: lesson.title,
+          date: local.longDate,
+          time: local.time,
+        }),
       ],
     );
     return {
@@ -282,6 +320,7 @@ export class WebhookService {
   }
 
   private async cancelParticipant(tenant: TenantRow, student: StudentRow, participantId: string | null) {
+    const locale = normalizeLocale(tenant.locale);
     const participant = participantId
       ? await this.findParticipant(tenant.id, student.id, participantId)
       : await this.findLatestReminderParticipant(tenant.id, student.id);
@@ -289,7 +328,7 @@ export class WebhookService {
       await this.deps.messages.sendText(
         tenant.id,
         student.id,
-        'I could not find an active booking to cancel. Reply LESSONS to see your upcoming sessions.',
+        tr(locale, 'I could not find an active booking to cancel. Reply LESSONS to see your upcoming sessions.'),
       );
       return { action: 'not_found' as const };
     }
@@ -312,6 +351,7 @@ export class WebhookService {
   }
 
   private async acceptOffer(tenant: TenantRow, student: StudentRow, token: string | null) {
+    const locale = normalizeLocale(tenant.locale);
     const offer: OfferRow | null = token
       ? await this.deps.recovery.findOfferByToken(tenant.id, token)
       : await this.deps.recovery.findActiveOfferForStudent(tenant.id, student.id);
@@ -319,7 +359,7 @@ export class WebhookService {
       await this.deps.messages.sendText(
         tenant.id,
         student.id,
-        'That offer is no longer available. You will stay on the list for the next opening.',
+        tr(locale, 'That offer is no longer available. You will stay on the list for the next opening.'),
       );
       return { action: 'offer_unavailable' as const };
     }
@@ -333,18 +373,19 @@ export class WebhookService {
   }
 
   private async declineOffer(tenant: TenantRow, student: StudentRow, token: string | null) {
+    const locale = normalizeLocale(tenant.locale);
     const offer: OfferRow | null = token
       ? await this.deps.recovery.findOfferByToken(tenant.id, token)
       : await this.deps.recovery.findActiveOfferForStudent(tenant.id, student.id);
     if (!offer || offer.student_id !== student.id) {
-      await this.deps.messages.sendText(tenant.id, student.id, 'That offer is no longer active.');
+      await this.deps.messages.sendText(tenant.id, student.id, tr(locale, 'That offer is no longer active.'));
       return { action: 'offer_unavailable' as const };
     }
     const result = await this.deps.recovery.declineOffer(tenant, offer.id, null, 'whatsapp');
     await this.deps.messages.sendText(
       tenant.id,
       student.id,
-      'No problem — you are still on the list for the next opening.',
+      tr(locale, 'No problem — you are still on the list for the next opening.'),
     );
     return {
       action: 'offer_declined' as const,
@@ -426,17 +467,24 @@ export class WebhookService {
   }
 
   async sendWelcome(tenant: TenantRow, student: StudentRow) {
-    const firstName = student.full_name.split(' ')[0] === 'WhatsApp' ? 'there' : student.full_name.split(' ')[0];
+    const locale = normalizeLocale(tenant.locale);
+    const firstName =
+      student.full_name.split(' ')[0] === 'WhatsApp' ? tr(locale, 'there') : student.full_name.split(' ')[0];
     await this.deps.messages.queueOutbound({
       tenantId: tenant.id,
       studentId: student.id,
-      body: `Hi ${firstName}! You're through to ${tenant.name} on WhatsApp. I can confirm lessons, manage credits and assess your level in under a minute.`,
-      buttons: [{ id: 'onboard_start', title: 'Start assessment' }],
+      body: tr(
+        locale,
+        "Hi {firstName}! You're through to {name} on WhatsApp. I can confirm lessons, manage credits and assess your level in under a minute.",
+        { firstName, name: tenant.name },
+      ),
+      buttons: [{ id: 'onboard_start', title: tr(locale, 'Start assessment') }],
       kind: 'buttons',
     });
   }
 
   async startOnboarding(tenant: TenantRow, student: StudentRow) {
+    const locale = normalizeLocale(tenant.locale);
     await this.deps.db.query(
       `INSERT INTO whatsapp_sessions (id, tenant_id, student_id, state, data, updated_at)
        VALUES ($1,$2,$3,'onboarding_years',$4,now())
@@ -446,7 +494,10 @@ export class WebhookService {
     await this.deps.messages.sendText(
       tenant.id,
       student.id,
-      'Great — 3 quick questions. 1/3: How many years have you been playing? (reply with a number from 0 to 20)',
+      tr(
+        locale,
+        'Great — 3 quick questions. 1/3: How many years have you been playing? (reply with a number from 0 to 20)',
+      ),
     );
     return { action: 'onboarding_started' as const };
   }
@@ -459,10 +510,15 @@ export class WebhookService {
   ) {
     const text = rawText.trim();
     const data = { ...(session.data ?? {}) } as Record<string, unknown>;
+    const locale = normalizeLocale(tenant.locale);
     if (session.state === 'onboarding_years') {
       const years = Number.parseInt(text.replace(/[^\d]/g, ''), 10);
       if (!Number.isFinite(years) || years < 0 || years > 20) {
-        await this.deps.messages.sendText(tenant.id, student.id, 'Please reply with a number between 0 and 20.');
+        await this.deps.messages.sendText(
+          tenant.id,
+          student.id,
+          tr(locale, 'Please reply with a number between 0 and 20.'),
+        );
         return { action: 'onboarding_invalid' as const };
       }
       data.years = years;
@@ -470,14 +526,18 @@ export class WebhookService {
       await this.deps.messages.sendText(
         tenant.id,
         student.id,
-        '2/3: How many times per week do you want to play? (1–7)',
+        tr(locale, '2/3: How many times per week do you want to play? (1–7)'),
       );
       return { action: 'onboarding_progress' as const };
     }
     if (session.state === 'onboarding_frequency') {
       const frequency = Number.parseInt(text.replace(/[^\d]/g, ''), 10);
       if (!Number.isFinite(frequency) || frequency < 1 || frequency > 7) {
-        await this.deps.messages.sendText(tenant.id, student.id, 'Please reply with a number between 1 and 7.');
+        await this.deps.messages.sendText(
+          tenant.id,
+          student.id,
+          tr(locale, 'Please reply with a number between 1 and 7.'),
+        );
         return { action: 'onboarding_invalid' as const };
       }
       data.frequency = frequency;
@@ -485,14 +545,18 @@ export class WebhookService {
       await this.deps.messages.sendText(
         tenant.id,
         student.id,
-        '3/3: How would you rate your current level? 1 = beginner · 3 = intermediate · 5 = advanced',
+        tr(locale, '3/3: How would you rate your current level? 1 = beginner · 3 = intermediate · 5 = advanced'),
       );
       return { action: 'onboarding_progress' as const };
     }
     if (session.state === 'onboarding_rating') {
       const rating = Number.parseFloat(text.replace(',', '.').replace(/[^\d.]/g, ''));
       if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
-        await this.deps.messages.sendText(tenant.id, student.id, 'Please reply with a rating between 1 and 5.');
+        await this.deps.messages.sendText(
+          tenant.id,
+          student.id,
+          tr(locale, 'Please reply with a rating between 1 and 5.'),
+        );
         return { action: 'onboarding_invalid' as const };
       }
       const level = computeOnboardingLevel({
@@ -511,7 +575,11 @@ export class WebhookService {
       await this.deps.messages.sendText(
         tenant.id,
         student.id,
-        `Assessment complete — your level is ${level.toFixed(1)}/5. I'll now match you with groups around that level. Reply LESSONS for your next sessions or HELP for options.`,
+        tr(
+          locale,
+          "Assessment complete — your level is {level}/5. I'll now match you with groups around that level. Reply LESSONS for your next sessions or HELP for options.",
+          { level: level.toFixed(1) },
+        ),
       );
       return { action: 'onboarding_completed' as const, level };
     }
@@ -536,19 +604,24 @@ export class WebhookService {
   }
 
   private async sendHelp(tenant: TenantRow, student: StudentRow) {
+    const locale = normalizeLocale(tenant.locale);
     await this.deps.messages.queueOutbound({
       tenantId: tenant.id,
       studentId: student.id,
-      body: `I can help with: confirm or cancel a lesson, claim a last-minute opening, check your credit wallet, or run a 3-question level assessment. What would you like to do?`,
+      body: tr(
+        locale,
+        'I can help with: confirm or cancel a lesson, claim a last-minute opening, check your credit wallet, or run a 3-question level assessment. What would you like to do?',
+      ),
       buttons: [
-        { id: 'onboard_start', title: 'Assess level' },
-        { id: 'upcoming', title: 'Next lessons' },
+        { id: 'onboard_start', title: tr(locale, 'Assess level') },
+        { id: 'upcoming', title: tr(locale, 'Next lessons') },
       ],
       kind: 'buttons',
     });
   }
 
   private async sendUpcoming(tenant: TenantRow, student: StudentRow) {
+    const locale = normalizeLocale(tenant.locale);
     const result = await this.deps.db.query<{
       title: string;
       starts_at: Date;
@@ -563,32 +636,53 @@ export class WebhookService {
       [tenant.id, student.id, this.deps.clock.now()],
     );
     if (result.rows.length === 0) {
-      await this.deps.messages.sendText(tenant.id, student.id, 'You have no upcoming sessions right now.');
+      await this.deps.messages.sendText(
+        tenant.id,
+        student.id,
+        tr(locale, 'You have no upcoming sessions right now.'),
+      );
       return;
     }
     const lines = result.rows.map((row) => {
-      const local = localMeta(row.starts_at, tenant.timezone);
-      return `• ${row.title} — ${local.longDate} at ${local.time} (${row.participant_status})`;
+      const local = localMeta(row.starts_at, tenant.timezone, locale);
+      return tr(locale, '• {title} — {date} at {time} ({status})', {
+        title: row.title,
+        date: local.longDate,
+        time: local.time,
+        status: tr(locale, `status.${row.participant_status}`),
+      });
     });
     await this.deps.messages.sendText(
       tenant.id,
       student.id,
-      `Your next sessions:\n${lines.join('\n')}\n\nReply to a reminder with Confirm or Cancel.`,
+      tr(locale, 'Your next sessions:\n{lines}\n\nReply to a reminder with Confirm or Cancel.', {
+        lines: lines.join('\n'),
+      }),
     );
   }
 
   async sendRecoveryOfferReminder(tenant: TenantRow, offer: OfferRow) {
+    const locale = normalizeLocale(tenant.locale);
     const lesson = await this.deps.db.query<{ title: string; starts_at: Date }>(
       'SELECT title, starts_at FROM lessons WHERE id=$1',
       [offer.lesson_id],
     );
     const row = lesson.rows[0];
     if (!row) return;
-    const local = localMeta(row.starts_at, tenant.timezone);
+    const local = localMeta(row.starts_at, tenant.timezone, locale);
     await this.deps.messages.sendText(
       tenant.id,
       offer.student_id,
-      `Reminder: your spot for ${row.title} on ${local.longDate} at ${local.time} is still open. It expires ${relativeTime(offer.expires_at ?? new Date(), this.deps.clock.now())}.`,
+      tr(
+        locale,
+        'Reminder: your spot for {title} on {date} at {time} is still open. It expires {expires}.',
+        {
+          title: row.title,
+          date: local.longDate,
+          time: local.time,
+          expires: relativeTime(offer.expires_at ?? new Date(), this.deps.clock.now(), locale),
+        },
+      ),
     );
   }
 }

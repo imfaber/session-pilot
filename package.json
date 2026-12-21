@@ -17,6 +17,7 @@
     "test": "npm --workspace @sessionpilot/api run test",
     "typecheck": "npm run typecheck --workspaces",
     "bootstrap": "npm --workspace @sessionpilot/api run bootstrap",
+    "seed:students": "npm --workspace @sessionpilot/api run seed:students",
     "licenses": "node scripts/generate-third-party-notices.mjs"
   },
   "devDependencies": {

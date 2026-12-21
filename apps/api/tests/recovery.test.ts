@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTestContext, studentById, type TestContext } from './helpers';
+import { createTestContext, lessonByTitle, studentById, type TestContext } from './helpers';
 
 describe('recovery cascade', () => {
   let ctx: TestContext;
@@ -93,6 +93,54 @@ describe('recovery cascade', () => {
     const refreshed = await currentCampaign();
     expect(refreshed.currentOffer?.id).toBe(result.nextOfferId);
     expect(refreshed.offerHistory.map((offer) => offer.status)).toEqual(['declined', 'sent']);
+  });
+
+  it('does not re-offer a new campaign to a student who already declined the lesson', async () => {
+    const lesson = await lessonByTitle(ctx.db, ctx.tenant.id, 'Adult intermediate · day');
+    const started = await ctx.deps.services.recovery.startCampaign({
+      tenant: ctx.tenant,
+      lessonId: lesson.id,
+      reason: 'manual_retry',
+    });
+    expect(started?.offerId).toBeTruthy();
+    const firstOffer = await ctx.db.query<{ student_id: string }>(
+      'SELECT student_id FROM recovery_offers WHERE id=$1',
+      [started!.offerId],
+    );
+    const declinedStudentId = firstOffer.rows[0]!.student_id;
+
+    await ctx.deps.services.recovery.declineOffer(ctx.tenant, started!.offerId!, ctx.owner, 'dashboard');
+    await ctx.db.query("UPDATE recovery_campaigns SET status='exhausted', closed_at=now() WHERE id=$1", [
+      started!.id,
+    ]);
+
+    const restarted = await ctx.deps.services.recovery.startCampaign({
+      tenant: ctx.tenant,
+      lessonId: lesson.id,
+      reason: 'manual_retry',
+    });
+    expect(restarted?.offerId).toBeTruthy();
+    expect(restarted!.offerId).not.toBe(started!.offerId);
+    const secondOffer = await ctx.db.query<{ student_id: string }>(
+      'SELECT student_id FROM recovery_offers WHERE id=$1',
+      [restarted!.offerId],
+    );
+    const secondStudentId = secondOffer.rows[0]!.student_id;
+    expect(secondStudentId).not.toBe(declinedStudentId);
+
+    const cascade = await ctx.deps.services.recovery.declineOffer(
+      ctx.tenant,
+      restarted!.offerId!,
+      ctx.owner,
+      'dashboard',
+    );
+    expect(cascade.nextOfferId).toBeTruthy();
+    const thirdOffer = await ctx.db.query<{ student_id: string }>(
+      'SELECT student_id FROM recovery_offers WHERE id=$1',
+      [cascade.nextOfferId],
+    );
+    expect(thirdOffer.rows[0]?.student_id).not.toBe(declinedStudentId);
+    expect(thirdOffer.rows[0]?.student_id).not.toBe(secondStudentId);
   });
 
   it('expired offers are superseded and the cascade continues', async () => {

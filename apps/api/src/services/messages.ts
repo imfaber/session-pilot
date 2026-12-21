@@ -16,6 +16,7 @@ export interface QueueMessageInput {
   buttons?: OutboundButton[];
   templateName?: string;
   templateParams?: string[];
+  templateLanguage?: string;
   kind?: 'text' | 'buttons' | 'template';
   status?: 'queued' | 'simulated';
 }
@@ -53,6 +54,7 @@ export class MessageService {
         JSON.stringify({
           buttons: input.buttons ?? [],
           templateParams: input.templateParams ?? [],
+          templateLanguage: input.templateLanguage ?? 'en',
         }),
         input.templateName ?? null,
         input.status ?? 'queued',
@@ -85,7 +87,7 @@ export class MessageService {
     studentId: string,
     body: string,
     buttons: OutboundButton[],
-    options: { templateName?: string; templateParams?: string[] } = {},
+    options: { templateName?: string; templateParams?: string[]; templateLanguage?: string } = {},
   ): Promise<MessageRow> {
     return this.queueOutbound({
       tenantId,
@@ -94,6 +96,7 @@ export class MessageService {
       buttons,
       templateName: options.templateName,
       templateParams: options.templateParams,
+      templateLanguage: options.templateLanguage,
       kind: options.templateName ? 'template' : 'buttons',
     });
   }
@@ -126,7 +129,11 @@ export class MessageService {
       'SELECT whatsapp_phone_number_id FROM tenants WHERE id = $1',
       [message.tenant_id],
     );
-    const payload = message.payload as { buttons?: OutboundButton[]; templateParams?: string[] };
+    const payload = message.payload as {
+      buttons?: OutboundButton[];
+      templateParams?: string[];
+      templateLanguage?: string;
+    };
     try {
       const result = await this.deps.gateway.send({
         to: message.phone_e164,
@@ -135,6 +142,7 @@ export class MessageService {
         buttons: payload.buttons,
         templateName: message.template_name ?? undefined,
         templateParams: payload.templateParams,
+        templateLanguage: payload.templateLanguage,
         tenantPhoneNumberId: tenant.rows[0]?.whatsapp_phone_number_id,
       });
       await db.query(

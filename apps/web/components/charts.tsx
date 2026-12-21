@@ -2,6 +2,7 @@
 
 import { money } from '@/lib/format';
 import type { Summary } from '@/lib/types';
+import { useI18n } from './locale';
 
 export function RecoveryBars({
   data,
@@ -10,6 +11,7 @@ export function RecoveryBars({
   data: Summary['weeklyRecovery'];
   currency: string;
 }) {
+  const { locale, t } = useI18n();
   const max = Math.max(1, ...data.map((entry) => entry.filled));
   return (
     <div className="flex h-[168px] items-end gap-2 sm:gap-3">
@@ -19,7 +21,7 @@ export function RecoveryBars({
         return (
           <div key={entry.weekStart} className="group flex h-full flex-1 flex-col items-center justify-end gap-2">
             <span className="text-[10px] font-extrabold text-ink-600/55 opacity-0 transition group-hover:opacity-100">
-              {entry.filled > 0 ? money(entry.valueCents, currency, true) : '—'}
+              {entry.filled > 0 ? money(entry.valueCents, currency, true, locale) : '—'}
             </span>
             <div className="relative flex w-full flex-1 items-end">
               <div
@@ -29,7 +31,10 @@ export function RecoveryBars({
                     : 'w-full rounded-t-[7px] bg-ink-950/[0.14] transition-all duration-500 group-hover:bg-ink-950/25'
                 }
                 style={{ height: `${height}%` }}
-                title={`${entry.filled} recovered · ${money(entry.valueCents, currency)}`}
+                title={t('{count} recovered · {value}', {
+                  count: entry.filled,
+                  value: money(entry.valueCents, currency, false, locale),
+                })}
               />
               {entry.filled > 0 ? (
                 <span className="absolute inset-x-0 bottom-1.5 text-center text-[10px] font-extrabold text-white mix-blend-difference">

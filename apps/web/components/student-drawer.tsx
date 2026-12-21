@@ -32,6 +32,7 @@ import {
   statusTone,
 } from './ui';
 import { useToast } from './toast';
+import { useI18n } from './locale';
 
 type Tab = 'overview' | 'ledger' | 'level';
 
@@ -49,6 +50,7 @@ export function StudentDrawer({
   onChanged?: () => void;
 }) {
   const toast = useToast();
+  const { locale, t } = useI18n();
   const [tab, setTab] = useState<Tab>('overview');
   const [busy, setBusy] = useState<string | null>(null);
   const { data: student, mutate, isLoading } = useSWR<StudentDetail>(
@@ -68,10 +70,15 @@ export function StudentDrawer({
         delta,
         reason: delta > 0 ? 'manual_credit' : 'manual_debit',
       });
-      toast.success(delta > 0 ? 'Credit added' : 'Credit removed', `${Math.abs(delta)} lesson credit${Math.abs(delta) > 1 ? 's' : ''} adjusted.`);
+      toast.success(
+        delta > 0 ? t('Credit added') : t('Credit removed'),
+        t(Math.abs(delta) > 1 ? '{count} lesson credits adjusted.' : '{count} lesson credit adjusted.', {
+          count: Math.abs(delta),
+        }),
+      );
       await refresh();
     } catch (error) {
-      toast.error('Credit update failed', error instanceof Error ? error.message : undefined);
+      toast.error(t('Credit update failed'), error instanceof Error ? error.message : undefined);
     } finally {
       setBusy(null);
     }
@@ -86,12 +93,15 @@ export function StudentDrawer({
         scoreAfter: number;
       };
       toast.success(
-        'Level calibrated',
-        `Score moved ${result.scoreBefore.toFixed(2)} → ${result.scoreAfter.toFixed(2)}`,
+        t('Level calibrated'),
+        t('Score moved {before} → {after}', {
+          before: result.scoreBefore.toFixed(2),
+          after: result.scoreAfter.toFixed(2),
+        }),
       );
       await refresh();
     } catch (error) {
-      toast.error('Could not record feedback', error instanceof Error ? error.message : undefined);
+      toast.error(t('Could not record feedback'), error instanceof Error ? error.message : undefined);
     } finally {
       setBusy(null);
     }
@@ -102,10 +112,10 @@ export function StudentDrawer({
     setBusy('waitlist');
     try {
       await api.post(`/students/${studentId}/waitlist`, { active });
-      toast.success(active ? 'Added to waitlist' : 'Removed from waitlist');
+      toast.success(active ? t('Added to waitlist') : t('Removed from waitlist'));
       await refresh();
     } catch (error) {
-      toast.error('Waitlist update failed', error instanceof Error ? error.message : undefined);
+      toast.error(t('Waitlist update failed'), error instanceof Error ? error.message : undefined);
     } finally {
       setBusy(null);
     }
@@ -116,10 +126,10 @@ export function StudentDrawer({
     setBusy(mode);
     try {
       await api.post(`/students/${studentId}/${mode}`);
-      toast.success(mode === 'invite' ? 'Welcome message sent' : 'Level assessment started');
+      toast.success(mode === 'invite' ? t('Welcome message sent') : t('Level assessment started'));
       await refresh();
     } catch (error) {
-      toast.error('Could not message student', error instanceof Error ? error.message : undefined);
+      toast.error(t('Could not message student'), error instanceof Error ? error.message : undefined);
     } finally {
       setBusy(null);
     }
@@ -129,7 +139,7 @@ export function StudentDrawer({
     <Modal
       open={Boolean(studentId)}
       onClose={onClose}
-      title={student?.fullName ?? 'Student'}
+      title={student?.fullName ?? t('Student')}
       description={
         student
           ? `${student.phone}${student.email ? ` · ${student.email}` : ''}`
@@ -145,7 +155,7 @@ export function StudentDrawer({
               loading={busy === 'invite'}
               onClick={() => message('invite')}
             >
-              <MessageCircle size={14} /> Send welcome
+              <MessageCircle size={14} /> {t('Send welcome')}
             </Button>
             <Button
               variant="lime"
@@ -153,7 +163,7 @@ export function StudentDrawer({
               loading={busy === 'onboarding'}
               onClick={() => message('onboarding')}
             >
-              <Sparkles size={14} /> Start assessment
+              <Sparkles size={14} /> {t('Start assessment')}
             </Button>
           </>
         ) : null
@@ -161,7 +171,7 @@ export function StudentDrawer({
     >
       {isLoading || !student ? (
         <div className="flex items-center justify-center gap-2 py-16 text-[12px] font-bold text-ink-600/60">
-          <Spinner /> Loading student
+          <Spinner /> {t('Loading student')}
         </div>
       ) : (
         <div className="space-y-4">
@@ -169,30 +179,37 @@ export function StudentDrawer({
             <Avatar name={student.fullName} size="lg" tone="dark" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                <Badge tone="dark">Level {student.level.toFixed(2)}</Badge>
+                <Badge tone="dark">{t('Level {level}', { level: student.level.toFixed(2) })}</Badge>
                 <Badge tone={student.optInAt ? 'green' : 'amber'}>
-                  {student.optInAt ? 'WhatsApp opt-in' : 'No opt-in'}
+                  {student.optInAt ? t('WhatsApp opt-in') : t('No opt-in')}
                 </Badge>
-                <Badge tone={statusTone(student.status)}>{statusLabel(student.status)}</Badge>
+                <Badge tone={statusTone(student.status)}>{statusLabel(student.status, locale)}</Badge>
               </div>
               <p className="mt-2 text-[11.5px] leading-relaxed text-ink-600/70">
                 {student.levelSource === 'onboarding'
-                  ? 'Placed through the WhatsApp level calibration.'
+                  ? t('Placed through the WhatsApp level calibration.')
                   : student.levelSource === 'calibration'
-                    ? 'Calibrated from coach feedback.'
-                    : 'Level set by the front desk.'}{' '}
+                    ? t('Calibrated from coach feedback.')
+                    : t('Level set by the front desk.')}{' '}
                 {student.preferredDays.length > 0
-                  ? `Prefers ${student.preferredDays.map((day) => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][day - 1]).join(', ')}${student.preferredTimeStart ? ` after ${student.preferredTimeStart}` : ''}.`
-                  : 'No preferred slots on file.'}
+                  ? t('Prefers {days}{time}.', {
+                      days: student.preferredDays
+                        .map((day) => t(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][day - 1]))
+                        .join(', '),
+                      time: student.preferredTimeStart
+                        ? t(' after {time}', { time: student.preferredTimeStart })
+                        : '',
+                    })
+                  : t('No preferred slots on file.')}
               </p>
             </div>
             <div className="flex items-center gap-2">
               <div className="rounded-xl border border-line bg-white px-3 py-2 text-center">
-                <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink-600/50">Credits</p>
+                <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink-600/50">{t('Credits')}</p>
                 <p className="text-[18px] font-extrabold leading-tight tracking-[-0.03em]">{student.creditBalance}</p>
               </div>
               <div className="rounded-xl border border-line bg-white px-3 py-2 text-center">
-                <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink-600/50">Show up</p>
+                <p className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-ink-600/50">{t('Show up')}</p>
                 <p className="text-[18px] font-extrabold leading-tight tracking-[-0.03em]">
                   {percent(student.attendanceRate * 100)}
                 </p>
@@ -205,9 +222,9 @@ export function StudentDrawer({
               value={tab}
               onChange={setTab}
               options={[
-                { value: 'overview', label: 'Overview' },
-                { value: 'ledger', label: 'Credits' },
-                { value: 'level', label: 'Level' },
+                { value: 'overview', label: t('Overview') },
+                { value: 'ledger', label: t('Credits') },
+                { value: 'level', label: t('Level') },
               ]}
             />
             <div className="flex items-center gap-1.5">
@@ -226,9 +243,13 @@ export function StudentDrawer({
           {tab === 'overview' ? (
             <div className="space-y-4">
               <div className="grid gap-2.5 sm:grid-cols-3">
-                <MiniStat icon={<CalendarClock size={14} />} label="Upcoming" value={`${student.upcoming.length} bookings`} />
-                <MiniStat icon={<BadgeCheck size={14} />} label="Attended (12)" value={`${student.analytics.attendedLast12}`} />
-                <MiniStat icon={<Wallet size={14} />} label="Outstanding credits" value={`${student.analytics.creditsOutstanding}`} />
+                <MiniStat
+                  icon={<CalendarClock size={14} />}
+                  label={t('Upcoming')}
+                  value={t('{count} bookings', { count: student.upcoming.length })}
+                />
+                <MiniStat icon={<BadgeCheck size={14} />} label={t('Attended (12)')} value={`${student.analytics.attendedLast12}`} />
+                <MiniStat icon={<Wallet size={14} />} label={t('Outstanding credits')} value={`${student.analytics.creditsOutstanding}`} />
               </div>
 
               <div className="rounded-2xl border border-line p-3.5">
@@ -238,9 +259,9 @@ export function StudentDrawer({
                       <Target size={15} />
                     </span>
                     <div>
-                      <p className="text-[12px] font-extrabold">Waitlist autopilot</p>
+                      <p className="text-[12px] font-extrabold">{t('Waitlist autopilot')}</p>
                       <p className="text-[10.5px] text-ink-600/60">
-                        Get the first offer when a matching seat opens.
+                        {t('Get the first offer when a matching seat opens.')}
                       </p>
                     </div>
                   </div>
@@ -248,12 +269,15 @@ export function StudentDrawer({
                     checked={Boolean(student.waitlist)}
                     disabled={busy === 'waitlist'}
                     onChange={toggleWaitlist}
-                    label="Waitlist"
+                    label={t('Waitlist')}
                   />
                 </div>
                 {student.waitlist ? (
                   <p className="mt-2 text-[10.5px] font-semibold text-ink-600/60">
-                    Window: L{student.waitlist.levelMin.toFixed(1)}–{student.waitlist.levelMax.toFixed(1)}
+                    {t('Window: L{min}–{max}', {
+                      min: student.waitlist.levelMin.toFixed(1),
+                      max: student.waitlist.levelMax.toFixed(1),
+                    })}
                     {student.waitlist.preferredTimeStart
                       ? ` · ${student.waitlist.preferredTimeStart}–${student.waitlist.preferredTimeEnd ?? '—'}`
                       : ''}
@@ -264,13 +288,13 @@ export function StudentDrawer({
 
               <div>
                 <p className="mb-2 text-[11px] font-extrabold uppercase tracking-[0.12em] text-ink-600/60">
-                  Upcoming
+                  {t('Upcoming')}
                 </p>
                 {student.upcoming.length === 0 ? (
                   <EmptyState
                     icon={<CalendarClock size={17} />}
-                    title="No upcoming bookings"
-                    description="Add them to a lesson from the calendar, or enable the waitlist."
+                    title={t('No upcoming bookings')}
+                    description={t('Add them to a lesson from the calendar, or enable the waitlist.')}
                     className="rounded-2xl border border-dashed border-line py-7"
                   />
                 ) : (
@@ -278,7 +302,7 @@ export function StudentDrawer({
                     {student.upcoming.map((lesson) => (
                       <div key={lesson.id} className="flex items-center gap-3 bg-white px-3.5 py-2.5">
                         <div className="w-14 shrink-0">
-                          <p className="text-[11.5px] font-extrabold tabular-nums">{dateLong(lesson.startsAt, timezone)}</p>
+                          <p className="text-[11.5px] font-extrabold tabular-nums">{dateLong(lesson.startsAt, timezone, locale)}</p>
                           <p className="text-[10px] font-semibold text-ink-600/50">
                             {timeRange(lesson.startsAt, lesson.endsAt, timezone)}
                           </p>
@@ -286,10 +310,10 @@ export function StudentDrawer({
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[12px] font-extrabold">{lesson.title}</p>
                           <p className="text-[10px] font-semibold text-ink-600/55">
-                            {lesson.coach.name} · {lesson.resource?.name ?? 'TBC'}
+                            {lesson.coach.name} · {lesson.resource?.name ?? t('TBC')}
                           </p>
                         </div>
-                        <Badge tone={statusTone(lesson.status)}>{statusLabel(lesson.status)}</Badge>
+                        <Badge tone={statusTone(lesson.status)}>{statusLabel(lesson.status, locale)}</Badge>
                       </div>
                     ))}
                   </div>
@@ -299,7 +323,7 @@ export function StudentDrawer({
               {student.offers.length > 0 ? (
                 <div>
                   <p className="mb-2 text-[11px] font-extrabold uppercase tracking-[0.12em] text-ink-600/60">
-                    Recovery offers
+                    {t('Recovery offers')}
                   </p>
                   <div className="space-y-1.5">
                     {student.offers.slice(0, 4).map((offer) => (
@@ -309,9 +333,9 @@ export function StudentDrawer({
                       >
                         <div className="min-w-0">
                           <p className="truncate text-[11.5px] font-bold">{offer.lessonTitle}</p>
-                          <p className="text-[10px] text-ink-600/55">{relative(offer.createdAt)}</p>
+                          <p className="text-[10px] text-ink-600/55">{relative(offer.createdAt, locale)}</p>
                         </div>
-                        <Badge tone={statusTone(offer.status)}>{statusLabel(offer.status)}</Badge>
+                        <Badge tone={statusTone(offer.status)}>{statusLabel(offer.status, locale)}</Badge>
                       </div>
                     ))}
                   </div>
@@ -323,11 +347,15 @@ export function StudentDrawer({
           {tab === 'ledger' ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between rounded-xl bg-moss-50 px-3.5 py-2.5">
-                <span className="text-[11px] font-bold text-ink-700">Current balance</span>
-                <span className="text-[15px] font-extrabold tabular-nums">{student.creditBalance} credits</span>
+                <span className="text-[11px] font-bold text-ink-700">{t('Current balance')}</span>
+                <span className="text-[15px] font-extrabold tabular-nums">
+                  {t(student.creditBalance === 1 ? '{count} credit' : '{count} credits', {
+                    count: student.creditBalance,
+                  })}
+                </span>
               </div>
               {student.ledger.length === 0 ? (
-                <EmptyState icon={<CreditCard size={17} />} title="No credit history" />
+                <EmptyState icon={<CreditCard size={17} />} title={t('No credit history')} />
               ) : (
                 <div className="divide-y divide-line/70 overflow-hidden rounded-2xl border border-line">
                   {student.ledger.map((entry) => (
@@ -342,13 +370,16 @@ export function StudentDrawer({
                         {entry.delta}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="text-[12px] font-extrabold capitalize">{titleCase(entry.reason)}</p>
+                        <p className="text-[12px] font-extrabold capitalize">{titleCase(entry.reason, locale)}</p>
                         <p className="text-[10px] text-ink-600/55">
-                          {relative(entry.createdAt)} · balance {entry.balanceAfter}
+                          {t('{time} · balance {balance}', {
+                            time: relative(entry.createdAt, locale),
+                            balance: entry.balanceAfter,
+                          })}
                         </p>
                       </div>
                       <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-ink-600/40">
-                        {entry.referenceType ? titleCase(entry.referenceType) : 'Ledger'}
+                        {entry.referenceType ? titleCase(entry.referenceType, locale) : t('Ledger')}
                       </span>
                     </div>
                   ))}
@@ -363,20 +394,20 @@ export function StudentDrawer({
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <Scale size={16} className="text-ink-700" />
-                    <p className="text-[12px] font-extrabold">Group level balance</p>
+                    <p className="text-[12px] font-extrabold">{t('Group level balance')}</p>
                   </div>
                   <Badge tone={student.analytics.balanceSample.label === 'tight' ? 'green' : 'lime'}>
-                    {student.analytics.balanceSample.label}
+                    {titleCase(student.analytics.balanceSample.label, locale)}
                   </Badge>
                 </div>
                 <div className="mt-3 flex items-end gap-2">
                   <span className="text-[30px] font-extrabold leading-none tracking-[-0.04em]">
                     {student.level.toFixed(2)}
                   </span>
-                  <span className="pb-1 text-[11px] font-bold text-ink-600/50">current score</span>
+                  <span className="pb-1 text-[11px] font-bold text-ink-600/50">{t('current score')}</span>
                 </div>
                 <p className="mt-2 text-[11px] leading-relaxed text-ink-600/70">
-                  {student.analytics.balanceSample.suggestion}
+                  {t(student.analytics.balanceSample.suggestion)}
                 </p>
                 <div className="mt-3">
                   <ProgressBar value={(student.level / 5) * 100} />
@@ -385,7 +416,7 @@ export function StudentDrawer({
 
               <div>
                 <p className="mb-2 text-[11px] font-extrabold uppercase tracking-[0.12em] text-ink-600/60">
-                  Coach calibration
+                  {t('Coach calibration')}
                 </p>
                 <div className="grid grid-cols-3 gap-2">
                   <Button
@@ -395,8 +426,8 @@ export function StudentDrawer({
                     loading={busy === 'feedback-too_easy'}
                     onClick={() => feedback('too_easy')}
                   >
-                    <span className="text-[11px] font-extrabold">Too easy</span>
-                    <span className="text-[9px] font-semibold text-ink-600/50">nudge up</span>
+                    <span className="text-[11px] font-extrabold">{t('Too easy')}</span>
+                    <span className="text-[9px] font-semibold text-ink-600/50">{t('nudge up')}</span>
                   </Button>
                   <Button
                     variant="secondary"
@@ -405,8 +436,8 @@ export function StudentDrawer({
                     loading={busy === 'feedback-appropriate'}
                     onClick={() => feedback('appropriate')}
                   >
-                    <span className="text-[11px] font-extrabold">Just right</span>
-                    <span className="text-[9px] font-semibold text-ink-600/50">hold</span>
+                    <span className="text-[11px] font-extrabold">{t('Just right')}</span>
+                    <span className="text-[9px] font-semibold text-ink-600/50">{t('hold')}</span>
                   </Button>
                   <Button
                     variant="secondary"
@@ -415,18 +446,18 @@ export function StudentDrawer({
                     loading={busy === 'feedback-too_advanced'}
                     onClick={() => feedback('too_advanced')}
                   >
-                    <span className="text-[11px] font-extrabold">Too hard</span>
-                    <span className="text-[9px] font-semibold text-ink-600/50">nudge down</span>
+                    <span className="text-[11px] font-extrabold">{t('Too hard')}</span>
+                    <span className="text-[9px] font-semibold text-ink-600/50">{t('nudge down')}</span>
                   </Button>
                 </div>
               </div>
 
               <div>
                 <p className="mb-2 text-[11px] font-extrabold uppercase tracking-[0.12em] text-ink-600/60">
-                  Feedback history
+                  {t('Feedback history')}
                 </p>
                 {student.feedback.length === 0 ? (
-                  <EmptyState icon={<Scale size={17} />} title="No calibration recorded" />
+                  <EmptyState icon={<Scale size={17} />} title={t('No calibration recorded')} />
                 ) : (
                   <div className="space-y-1.5">
                     {student.feedback.map((entry) => (
@@ -435,9 +466,10 @@ export function StudentDrawer({
                         className="flex items-center justify-between gap-2 rounded-xl border border-line bg-white px-3 py-2"
                       >
                         <div>
-                          <p className="text-[11.5px] font-bold capitalize">{entry.signal.replace(/_/g, ' ')}</p>
+                          <p className="text-[11.5px] font-bold capitalize">{titleCase(entry.signal, locale)}</p>
                           <p className="text-[10px] text-ink-600/55">
-                            {relative(entry.createdAt)} · via {entry.source}
+                            {relative(entry.createdAt, locale)}
+                            {t(' · via {source}', { source: titleCase(entry.source, locale) })}
                           </p>
                         </div>
                         <span className="text-[11px] font-extrabold tabular-nums text-ink-700">
@@ -453,7 +485,7 @@ export function StudentDrawer({
 
           {student.notes ? (
             <div className="rounded-xl bg-paper px-3.5 py-2.5">
-              <p className="text-[9.5px] font-extrabold uppercase tracking-[0.12em] text-ink-600/50">Notes</p>
+              <p className="text-[9.5px] font-extrabold uppercase tracking-[0.12em] text-ink-600/50">{t('Notes')}</p>
               <p className="mt-1 text-[11.5px] leading-relaxed text-ink-700">{student.notes}</p>
             </div>
           ) : null}

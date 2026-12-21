@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { CheckCircle2, Info, X, AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { useI18n } from './locale';
 
 type ToastTone = 'success' | 'error' | 'info';
 interface ToastItem {
@@ -23,6 +24,7 @@ const ToastContext = createContext<ToastApi | null>(null);
 let sequence = 0;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   const [items, setItems] = useState<ToastItem[]>([]);
 
   const remove = useCallback((id: number) => {
@@ -90,7 +92,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => remove(item.id)}
               className="grid size-6 shrink-0 place-items-center rounded-full text-white/45 transition hover:bg-white/10 hover:text-white"
-              aria-label="Dismiss"
+              aria-label={t('Dismiss')}
             >
               <X size={13} />
             </button>

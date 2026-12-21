@@ -6,6 +6,7 @@ import { num } from '../db/rows';
 import { badRequest, notFound } from '../core/errors';
 import { dayBounds, monthBounds } from '../core/time';
 import { sectorPreset } from '../domain/sectors';
+import { localeTag, localizeSectorPreset, normalizeLocale } from '../i18n/messages';
 import { mapNotification } from './notifications';
 import type { LessonService } from './lessons';
 import type { MessageService } from './messages';
@@ -32,6 +33,7 @@ export class DashboardService {
 
   async summary(tenantId: string, userId: string) {
     const tenant = await this.tenant(tenantId);
+    const locale = normalizeLocale(tenant.locale);
     const now = this.deps.clock.now();
     const today = dayBounds(now, tenant.timezone);
     const month = monthBounds(now, tenant.timezone);
@@ -100,10 +102,11 @@ export class DashboardService {
         sector: tenant.sector,
         timezone,
         currency: tenant.currency,
+        locale,
         plan: tenant.plan,
         whatsappConnected: Boolean(tenant.whatsapp_phone_number_id),
         whatsappPhone: tenant.whatsapp_display_phone,
-        preset: sectorPreset(tenant.sector),
+        preset: localizeSectorPreset(sectorPreset(tenant.sector), locale),
         reminderHours: tenant.reminder_hours,
         cancellationWindowHours: tenant.cancellation_window_hours,
         recoveryOfferTtlMinutes: tenant.recovery_offer_ttl_minutes,
@@ -135,12 +138,14 @@ export class DashboardService {
       recentMessages,
       notifications: notifications.rows.map(mapNotification),
       weatherClosures: Number(closures.rows[0]?.count ?? 0),
-      monthLabel: DateTime.fromJSDate(now, { zone: timezone }).toFormat('LLLL yyyy'),
+      monthLabel: DateTime.fromJSDate(now, { zone: timezone }).setLocale(localeTag(locale)).toFormat('LLLL yyyy'),
     };
   }
 
   private async weeklyRecovery(tenant: TenantRow) {
+    const locale = normalizeLocale(tenant.locale);
     const start = DateTime.fromJSDate(this.deps.clock.now(), { zone: tenant.timezone })
+      .setLocale(localeTag(locale))
       .startOf('week')
       .minus({ weeks: 7 });
     const result = await this.deps.db.query<{
@@ -250,6 +255,7 @@ export class DashboardService {
       name?: string;
       sector?: string;
       timezone?: string;
+      locale?: 'en' | 'es';
       plan?: string;
       reminderHours?: number;
       cancellationWindowHours?: number;
@@ -273,6 +279,7 @@ export class DashboardService {
       if (!DateTime.now().setZone(input.timezone).isValid) throw badRequest('Invalid timezone');
       add('timezone', input.timezone);
     }
+    if (input.locale !== undefined) add('locale', input.locale);
     if (input.plan !== undefined) add('plan', input.plan);
     if (input.reminderHours !== undefined) add('reminder_hours', Math.min(72, Math.max(1, input.reminderHours)));
     if (input.cancellationWindowHours !== undefined)

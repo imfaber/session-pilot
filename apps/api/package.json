@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "bootstrap": "tsx src/scripts/bootstrap.ts",
+    "seed:students": "tsx src/scripts/seed-students.ts",
     "worker": "tsx src/worker.ts"
   },
   "dependencies": {

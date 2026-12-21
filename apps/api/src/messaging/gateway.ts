@@ -10,6 +10,7 @@ export interface OutboundWhatsApp {
   buttons?: OutboundButton[];
   templateName?: string;
   templateParams?: string[];
+  templateLanguage?: string;
   tenantPhoneNumberId?: string | null;
 }
 
@@ -82,7 +83,7 @@ export class CloudApiGateway implements MessagingGateway {
         type: 'template',
         template: {
           name: message.templateName,
-          language: { code: 'en' },
+          language: { code: message.templateLanguage ?? 'en' },
           components: [
             {
               type: 'body',

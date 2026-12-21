@@ -5,6 +5,7 @@ import { unauthorized } from '../core/errors';
 import { verifyPassword } from '../core/crypto';
 import { signSession, type SessionPayload } from '../core/auth-tokens';
 import { sectorPreset } from '../domain/sectors';
+import { localizeSectorPreset, normalizeLocale } from '../i18n/messages';
 import { audit } from '../services/audit';
 
 export class AuthService {
@@ -58,6 +59,7 @@ export class AuthService {
     const tenantResult = await this.deps.db.query<TenantRow>('SELECT * FROM tenants WHERE id=$1', [auth.tenantId]);
     const tenant = tenantResult.rows[0];
     if (!tenant) throw unauthorized('Workspace is not available');
+    const locale = normalizeLocale(tenant.locale);
     return {
       user: {
         id: user.id,
@@ -74,9 +76,10 @@ export class AuthService {
         plan: tenant.plan,
         timezone: tenant.timezone,
         currency: tenant.currency,
+        locale,
         whatsappConnected: Boolean(tenant.whatsapp_phone_number_id),
         whatsappPhone: tenant.whatsapp_display_phone,
-        preset: sectorPreset(tenant.sector),
+        preset: localizeSectorPreset(sectorPreset(tenant.sector), locale),
       },
     };
   }

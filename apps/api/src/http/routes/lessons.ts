@@ -59,6 +59,13 @@ export async function lessonRoutes(app: FastifyInstance, deps: AppDeps): Promise
     return deps.services.lessons.get(auth.tenantId, id);
   });
 
+  app.delete('/lessons/:id', async (request) => {
+    const auth = authOf(request);
+    const { id } = request.params as { id: string };
+    const user = await getUser(deps, auth.tenantId, auth.sub);
+    return deps.services.lessons.remove(auth.tenantId, id, user);
+  });
+
   app.post('/lessons/:id/reminders', async (request) => {
     const auth = authOf(request);
     const { id } = request.params as { id: string };

@@ -19,7 +19,9 @@ import type { SettingsResponse, WeatherClosure, WeatherPreview } from '@/lib/typ
 import { api } from '@/lib/api';
 import { money, toUtcIso } from '@/lib/format';
 import { cn } from '@/lib/cn';
+import { localeTag, type Locale } from '@/lib/i18n';
 import { useSession } from '@/components/session';
+import { useI18n } from '@/components/locale';
 import {
   Badge,
   Button,
@@ -59,6 +61,7 @@ const timezones = [
 
 export default function SettingsPage() {
   const { me, mutate: mutateSession } = useSession();
+  const { locale, setLocale, t } = useI18n();
   const toast = useToast();
   const [tab, setTab] = useState<Tab>('workspace');
   const { data, isLoading, mutate } = useSWR<SettingsResponse>('/settings');
@@ -70,6 +73,7 @@ export default function SettingsPage() {
     name: '',
     sector: 'tennis',
     timezone: 'Europe/Rome',
+    locale: 'en' as Locale,
     plan: 'club',
     reminderHours: 24,
     cancellationWindowHours: 12,
@@ -86,6 +90,7 @@ export default function SettingsPage() {
       name: data.tenant.name,
       sector: data.tenant.sector,
       timezone: data.tenant.timezone,
+      locale: data.tenant.locale,
       plan: data.tenant.plan,
       reminderHours: data.tenant.reminderHours,
       cancellationWindowHours: data.tenant.cancellationWindowHours,
@@ -103,6 +108,7 @@ export default function SettingsPage() {
       form.name !== data.tenant.name ||
       form.sector !== data.tenant.sector ||
       form.timezone !== data.tenant.timezone ||
+      form.locale !== data.tenant.locale ||
       form.plan !== data.tenant.plan ||
       form.reminderHours !== data.tenant.reminderHours ||
       form.cancellationWindowHours !== data.tenant.cancellationWindowHours ||
@@ -125,6 +131,7 @@ export default function SettingsPage() {
         name: form.name,
         sector: form.sector,
         timezone: form.timezone,
+        locale: form.locale,
         plan: form.plan,
         reminderHours: form.reminderHours,
         cancellationWindowHours: form.cancellationWindowHours,
@@ -134,10 +141,11 @@ export default function SettingsPage() {
         whatsappPhoneNumberId: form.whatsappPhoneNumberId || null,
         whatsappDisplayPhone: form.whatsappDisplayPhone || null,
       });
-      toast.success('Settings saved', 'New policies apply to the next scheduling cycle.');
+      setLocale(form.locale);
+      toast.success(t('Settings saved'), t('New policies apply to the next scheduling cycle.'));
       await Promise.all([mutate(), mutateSession()]);
     } catch (error) {
-      toast.error('Could not save settings', error instanceof Error ? error.message : undefined);
+      toast.error(t('Could not save settings'), error instanceof Error ? error.message : undefined);
     } finally {
       setSaving(false);
     }
@@ -156,9 +164,11 @@ export default function SettingsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Configuration"
-        title="Workspace settings"
-        description="Policies are evaluated server-side, so the Pilot behaves the same whether a change comes from the dashboard or WhatsApp."
+        eyebrow={t('Configuration')}
+        title={t('Workspace settings')}
+        description={t(
+          'Policies are evaluated server-side, so the Pilot behaves the same whether a change comes from the dashboard or WhatsApp.',
+        )}
       />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -166,15 +176,15 @@ export default function SettingsPage() {
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'workspace', label: 'Workspace' },
-            { value: 'whatsapp', label: 'WhatsApp' },
-            { value: 'team', label: 'Team' },
-            { value: 'weather', label: 'Weather' },
+            { value: 'workspace', label: t('Workspace') },
+            { value: 'whatsapp', label: t('WhatsApp') },
+            { value: 'team', label: t('Team') },
+            { value: 'weather', label: t('Weather') },
           ]}
         />
         {tab === 'workspace' ? (
           <span className="ml-auto text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-600/45">
-            {dirty ? 'Unsaved changes' : 'All changes saved'}
+            {dirty ? t('Unsaved changes') : t('All changes saved')}
           </span>
         ) : null}
       </div>
@@ -185,22 +195,28 @@ export default function SettingsPage() {
             <div className="card p-4 sm:p-5">
               <div className="flex items-center gap-2">
                 <Settings2 size={15} className="text-ink-700" />
-                <h2 className="text-[15px] font-extrabold tracking-[-0.02em]">School profile</h2>
+                <h2 className="text-[15px] font-extrabold tracking-[-0.02em]">{t('School profile')}</h2>
               </div>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <Field label="Workspace name" className="sm:col-span-2">
+                <Field label={t('Workspace name')} className="sm:col-span-2">
                   <TextInput value={form.name} onChange={(event) => set('name', event.target.value)} required />
                 </Field>
-                <Field label="Sector preset" hint="Changes resource and weather labels across the app.">
+                <Field label={t('Sector preset')} hint={t('Changes resource and weather labels across the app.')}>
                   <Select value={form.sector} onChange={(event) => set('sector', event.target.value)}>
                     {sectors.map((sector) => (
                       <option key={sector.value} value={sector.value}>
-                        {sector.label}
+                        {t(sector.label)}
                       </option>
                     ))}
                   </Select>
                 </Field>
-                <Field label="Timezone">
+                <Field label={t('Language')} hint={t('Used for dashboard and WhatsApp messages.')}>
+                  <Select value={form.locale} onChange={(event) => set('locale', event.target.value as Locale)}>
+                    <option value="en">{t('English')}</option>
+                    <option value="es">{t('Spanish')}</option>
+                  </Select>
+                </Field>
+                <Field label={t('Timezone')}>
                   <Select value={form.timezone} onChange={(event) => set('timezone', event.target.value)}>
                     {timezones.map((zone) => (
                       <option key={zone} value={zone}>
@@ -209,15 +225,15 @@ export default function SettingsPage() {
                     ))}
                   </Select>
                 </Field>
-                <Field label="Plan">
+                <Field label={t('Plan')}>
                   <Select value={form.plan} onChange={(event) => set('plan', event.target.value)}>
-                    <option value="solo">Solo · 400 msgs</option>
-                    <option value="club">Club · 2,000 msgs</option>
-                    <option value="school">School · 2,000 msgs</option>
-                    <option value="scale">Scale · 5,000 msgs</option>
+                    <option value="solo">{t('Solo · 400 msgs')}</option>
+                    <option value="club">{t('Club · 2,000 msgs')}</option>
+                    <option value="school">{t('School · 2,000 msgs')}</option>
+                    <option value="scale">{t('Scale · 5,000 msgs')}</option>
                   </Select>
                 </Field>
-                <Field label="Currency">
+                <Field label={t('Currency')}>
                   <TextInput value={data.tenant.currency} disabled />
                 </Field>
               </div>
@@ -226,10 +242,10 @@ export default function SettingsPage() {
             <div className="card p-4 sm:p-5">
               <div className="flex items-center gap-2">
                 <BellRing size={15} className="text-ink-700" />
-                <h2 className="text-[15px] font-extrabold tracking-[-0.02em]">Reminders &amp; recovery policy</h2>
+                <h2 className="text-[15px] font-extrabold tracking-[-0.02em]">{t('Reminders & recovery policy')}</h2>
               </div>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <Field label="Reminder lead time (hours)" hint="Default is T-24h.">
+                <Field label={t('Reminder lead time (hours)')} hint={t('Default is T-24h.')}>
                   <TextInput
                     type="number"
                     min={1}
@@ -238,7 +254,10 @@ export default function SettingsPage() {
                     onChange={(event) => set('reminderHours', Number(event.target.value))}
                   />
                 </Field>
-                <Field label="Free cancellation window (hours)" hint="Cancellations after this may forfeit the credit.">
+                <Field
+                  label={t('Free cancellation window (hours)')}
+                  hint={t('Cancellations after this may forfeit the credit.')}
+                >
                   <TextInput
                     type="number"
                     min={0}
@@ -247,7 +266,7 @@ export default function SettingsPage() {
                     onChange={(event) => set('cancellationWindowHours', Number(event.target.value))}
                   />
                 </Field>
-                <Field label="Offer TTL (minutes)" hint="How long a student has to accept a recovered seat.">
+                <Field label={t('Offer TTL (minutes)')} hint={t('How long a student has to accept a recovered seat.')}>
                   <TextInput
                     type="number"
                     min={1}
@@ -256,7 +275,7 @@ export default function SettingsPage() {
                     onChange={(event) => set('recoveryOfferTtlMinutes', Number(event.target.value))}
                   />
                 </Field>
-                <Field label="Level tolerance" hint="0.75 means ±0.75 score around the group level.">
+                <Field label={t('Level tolerance')} hint={t('0.75 means ±0.75 score around the group level.')}>
                   <TextInput
                     type="number"
                     min={0.1}
@@ -268,61 +287,71 @@ export default function SettingsPage() {
                 </Field>
                 <div className="flex items-center justify-between rounded-xl border border-line bg-white px-3.5 py-2.5 sm:col-span-2">
                   <div>
-                    <p className="text-[11.5px] font-extrabold">Automatic recovery</p>
+                    <p className="text-[11.5px] font-extrabold">{t('Automatic recovery')}</p>
                     <p className="text-[10.5px] text-ink-600/55">
-                      Start a cascade whenever a seat is vacated inside the window.
+                      {t('Start a cascade whenever a seat is vacated inside the window.')}
                     </p>
                   </div>
-                  <Toggle checked={form.autoRecovery} onChange={(value) => set('autoRecovery', value)} label="Automatic recovery" />
+                  <Toggle
+                    checked={form.autoRecovery}
+                    onChange={(value) => set('autoRecovery', value)}
+                    label={t('Automatic recovery')}
+                  />
                 </div>
               </div>
             </div>
 
             <div className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-white px-4 py-3">
               <div className="text-[11px] font-semibold text-ink-600/60">
-                {dirty ? 'You have unsaved policy changes.' : 'Policies are in sync with the worker.'}
+                {dirty ? t('You have unsaved policy changes.') : t('Policies are in sync with the worker.')}
               </div>
               <Button type="submit" variant="primary" size="md" loading={saving} disabled={!dirty}>
-                <Save size={15} /> Save changes
+                <Save size={15} /> {t('Save changes')}
               </Button>
             </div>
           </div>
 
           <div className="space-y-4">
             <div className="card p-4 sm:p-5">
-              <p className="eyebrow">Policy snapshot</p>
+              <p className="eyebrow">{t('Policy snapshot')}</p>
               <div className="mt-3 space-y-2.5">
-                <Snapshot label="Reminder" value={`T-${form.reminderHours}h`} />
-                <Snapshot label="Cancellation window" value={`${form.cancellationWindowHours}h`} />
-                <Snapshot label="Offer countdown" value={`${form.recoveryOfferTtlMinutes} min`} />
-                <Snapshot label="Level tolerance" value={`±${form.recoveryLevelTolerance.toFixed(2)}`} />
-                <Snapshot label="Auto-recovery" value={form.autoRecovery ? 'On' : 'Manual'} tone={form.autoRecovery ? 'green' : 'amber'} />
+                <Snapshot label={t('Reminder')} value={`T-${form.reminderHours}h`} />
+                <Snapshot label={t('Cancellation window')} value={`${form.cancellationWindowHours}h`} />
+                <Snapshot label={t('Offer countdown')} value={`${form.recoveryOfferTtlMinutes} min`} />
+                <Snapshot label={t('Level tolerance')} value={`±${form.recoveryLevelTolerance.toFixed(2)}`} />
+                <Snapshot
+                  label={t('Auto-recovery')}
+                  value={form.autoRecovery ? t('On') : t('Manual')}
+                  tone={form.autoRecovery ? 'green' : 'amber'}
+                />
               </div>
             </div>
 
             <div className="card p-4 sm:p-5">
               <div className="flex items-center gap-2">
                 <Globe2 size={15} className="text-ink-700" />
-                <h2 className="text-[13.5px] font-extrabold">Sector vocabulary</h2>
+                <h2 className="text-[13.5px] font-extrabold">{t('Sector vocabulary')}</h2>
               </div>
               <div className="mt-2 rounded-xl bg-moss-50 px-3 py-2.5">
-                <p className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-ink-600/50">Preset</p>
+                <p className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-ink-600/50">{t('Preset')}</p>
                 <p className="mt-0.5 text-[13px] font-extrabold">
                   {data.tenant.preset.emoji} {data.tenant.preset.resourcePlural} · {data.tenant.preset.sessionLabel}
                 </p>
                 <p className="mt-1 text-[10.5px] leading-relaxed text-ink-600/65">
-                  Weather closure reason: “{data.tenant.preset.weatherReason}”
+                  {t('Weather closure reason: “{reason}”', { reason: data.tenant.preset.weatherReason })}
                 </p>
               </div>
             </div>
 
             <div className="card p-4 sm:p-5">
-              <p className="eyebrow">Message usage</p>
+              <p className="eyebrow">{t('Message usage')}</p>
               <div className="mt-2 flex items-end justify-between">
                 <span className="text-[24px] font-extrabold leading-none tracking-[-0.04em] tabular-nums">
                   {data.usage.outbound + data.usage.inbound}
                 </span>
-                <span className="text-[10.5px] font-bold text-ink-600/55">of {data.usage.limit} this month</span>
+                <span className="text-[10.5px] font-bold text-ink-600/55">
+                  {t('of {limit} this month', { limit: data.usage.limit })}
+                </span>
               </div>
               <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink-950/[0.07]">
                 <div
@@ -331,8 +360,8 @@ export default function SettingsPage() {
                 />
               </div>
               <div className="mt-2 flex justify-between text-[10px] font-bold text-ink-600/50">
-                <span>{data.usage.outbound} outbound</span>
-                <span>{data.usage.inbound} inbound</span>
+                <span>{t('{count} outbound', { count: data.usage.outbound })}</span>
+                <span>{t('{count} inbound', { count: data.usage.inbound })}</span>
               </div>
             </div>
           </div>
@@ -346,51 +375,53 @@ export default function SettingsPage() {
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <MessageCircle size={15} className="text-ink-700" />
-                  <h2 className="text-[15px] font-extrabold tracking-[-0.02em]">Cloud API connection</h2>
+                  <h2 className="text-[15px] font-extrabold tracking-[-0.02em]">{t('Cloud API connection')}</h2>
                 </div>
                 <Badge tone={data.whatsapp.mode === 'cloud' ? 'green' : 'lime'}>
-                  {data.whatsapp.mode === 'cloud' ? 'Production' : 'Simulator'}
+                  {data.whatsapp.mode === 'cloud' ? t('Production') : t('Simulator')}
                 </Badge>
               </div>
               <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-600/65">
-                The gateway is selected with <code className="rounded bg-paper px-1 py-0.5 text-[10.5px]">WHATSAPP_MODE</code>.
-                Simulator mode keeps every message in the database and never calls Meta.
+                {t(
+                  'The gateway is selected with {code}. Simulator mode keeps every message in the database and never calls Meta.',
+                  { code: 'WHATSAPP_MODE' },
+                )}
               </p>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <Field label="Phone number ID">
+                <Field label={t('Phone number ID')}>
                   <TextInput
                     value={form.whatsappPhoneNumberId}
                     onChange={(event) => set('whatsappPhoneNumberId', event.target.value)}
                     placeholder="1093..."
                   />
                 </Field>
-                <Field label="Display phone">
+                <Field label={t('Display phone')}>
                   <TextInput
                     value={form.whatsappDisplayPhone}
                     onChange={(event) => set('whatsappDisplayPhone', event.target.value)}
                     placeholder="+39 02 5550 1200"
                   />
                 </Field>
-                <Field label="Webhook verify token" className="sm:col-span-2">
+                <Field label={t('Webhook verify token')} className="sm:col-span-2">
                   <TextInput value={data.whatsapp.verifyToken} readOnly className="bg-paper font-mono text-[11px]" />
                 </Field>
-                <Field label="Webhook URL" className="sm:col-span-2">
+                <Field label={t('Webhook URL')} className="sm:col-span-2">
                   <TextInput value={`${typeof window !== 'undefined' ? window.location.origin.replace(':3000', ':4000') : 'https://api.example.com'}/webhooks/whatsapp`} readOnly className="bg-paper font-mono text-[11px]" />
                 </Field>
               </div>
               <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-moss-50 px-3.5 py-2.5">
                 <div className="text-[10.5px] font-semibold text-ink-700/70">
-                  Signature verification: <span className="font-extrabold">X-Hub-Signature-256</span>
+                  {t('Signature verification: {header}', { header: 'X-Hub-Signature-256' })}
                 </div>
                 <Button type="button" variant="primary" size="sm" onClick={save} loading={saving}>
-                  <Save size={13} /> Save connection
+                  <Save size={13} /> {t('Save connection')}
                 </Button>
               </div>
             </div>
 
             <div className="card p-4 sm:p-5">
-              <p className="eyebrow">Templates</p>
-              <h2 className="mt-1 text-[15px] font-extrabold tracking-[-0.02em]">Approved message catalog</h2>
+              <p className="eyebrow">{t('Templates')}</p>
+              <h2 className="mt-1 text-[15px] font-extrabold tracking-[-0.02em]">{t('Approved message catalog')}</h2>
               <div className="mt-3 space-y-2">
                 {data.whatsapp.templates.map((template) => (
                   <div key={template.name} className="rounded-xl border border-line bg-white p-3">
@@ -421,24 +452,24 @@ export default function SettingsPage() {
             <div className="card bg-ink-950 p-4 text-white sm:p-5">
               <div className="flex items-center gap-2">
                 <ShieldCheck size={16} className="text-lime-300" />
-                <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-white/50">Security</p>
+                <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-white/50">{t('Security')}</p>
               </div>
               <ul className="mt-3 space-y-2.5 text-[11.5px] leading-relaxed text-white/70">
-                <li>• Every inbound webhook is verified against the app secret before parsing.</li>
-                <li>• Meta retries are deduplicated by <code className="text-lime-300">wa_message_id</code>.</li>
-                <li>• Opt-outs are honoured before every outbound send.</li>
-                <li>• Multi-tenant: phone number ID resolves the workspace before any write.</li>
+                <li>• {t('Every inbound webhook is verified against the app secret before parsing.')}</li>
+                <li>• {t('Meta retries are deduplicated by {code}.', { code: 'wa_message_id' })}</li>
+                <li>• {t('Opt-outs are honoured before every outbound send.')}</li>
+                <li>• {t('Multi-tenant: phone number ID resolves the workspace before any write.')}</li>
               </ul>
             </div>
 
             <div className="card p-4 sm:p-5">
-              <p className="eyebrow">Setup checklist</p>
+              <p className="eyebrow">{t('Setup checklist')}</p>
               <div className="mt-3 space-y-2">
                 {[
-                  { label: 'Verify token configured', done: Boolean(data.whatsapp.verifyToken) },
-                  { label: 'Phone number ID on file', done: Boolean(data.tenant.whatsappPhoneNumberId) },
-                  { label: 'Templates catalogued', done: data.whatsapp.templates.length > 0 },
-                  { label: 'Gateway connected', done: data.whatsapp.connected },
+                  { label: t('Verify token configured'), done: Boolean(data.whatsapp.verifyToken) },
+                  { label: t('Phone number ID on file'), done: Boolean(data.tenant.whatsappPhoneNumberId) },
+                  { label: t('Templates catalogued'), done: data.whatsapp.templates.length > 0 },
+                  { label: t('Gateway connected'), done: data.whatsapp.connected },
                 ].map((item) => (
                   <div key={item.label} className="flex items-center gap-2">
                     <span className={cn('grid size-5 place-items-center rounded-full', item.done ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700')}>
@@ -459,9 +490,9 @@ export default function SettingsPage() {
             <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
               <div className="flex items-center gap-2">
                 <Users size={15} className="text-ink-700" />
-                <h2 className="text-[15px] font-extrabold tracking-[-0.02em]">Team</h2>
+                <h2 className="text-[15px] font-extrabold tracking-[-0.02em]">{t('Team')}</h2>
               </div>
-              <Badge tone="neutral">{data.team.length} members</Badge>
+              <Badge tone="neutral">{t('{count} members', { count: data.team.length })}</Badge>
             </div>
             <div className="divide-y divide-line/70">
               {data.team.map((member) => (
@@ -480,23 +511,32 @@ export default function SettingsPage() {
                     </p>
                   </div>
                   <Badge tone={member.role === 'owner' ? 'dark' : member.role === 'coach' ? 'lime' : 'neutral'}>
-                    {member.role}
+                    {t(member.role === 'owner' ? 'Owner' : member.role === 'coach' ? 'Coach' : 'Front desk')}
                   </Badge>
                 </div>
               ))}
             </div>
             <div className="border-t border-line bg-moss-50/40 px-4 py-2.5 text-[10px] font-semibold text-ink-600/55">
-              Roles control which actions appear in the UI. Ask your owner to add teammates.
+              {t('Roles control which actions appear in the UI. Ask your owner to add teammates.')}
             </div>
           </div>
 
           <div className="card p-4 sm:p-5">
-            <p className="eyebrow">Roles</p>
+            <p className="eyebrow">{t('Roles')}</p>
             <div className="mt-3 space-y-3">
               {[
-                { role: 'Owner', body: 'Billing, workspace settings, weather closures and all recovery actions.' },
-                { role: 'Coach', body: 'Own schedule, level calibration, attendance and reminders.' },
-                { role: 'Front desk', body: 'Student records, bookings, credit adjustments and inbox.' },
+                {
+                  role: t('Owner'),
+                  body: t('Billing, workspace settings, weather closures and all recovery actions.'),
+                },
+                {
+                  role: t('Coach'),
+                  body: t('Own schedule, level calibration, attendance and reminders.'),
+                },
+                {
+                  role: t('Front desk'),
+                  body: t('Student records, bookings, credit adjustments and inbox.'),
+                },
               ].map((item) => (
                 <div key={item.role} className="rounded-xl border border-line p-3">
                   <p className="text-[11.5px] font-extrabold">{item.role}</p>
@@ -515,21 +555,22 @@ export default function SettingsPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <CloudRain size={15} className="text-ink-700" />
-                  <h2 className="text-[15px] font-extrabold tracking-[-0.02em]">Weather closures</h2>
+                  <h2 className="text-[15px] font-extrabold tracking-[-0.02em]">{t('Weather closures')}</h2>
                 </div>
                 <Button type="button" variant="primary" size="sm" onClick={() => setWeatherOpen(true)}>
-                  <CloudRain size={13} /> Plan closure
+                  <CloudRain size={13} /> {t('Plan closure')}
                 </Button>
               </div>
               <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-600/65">
-                Preview a window, then cancel every affected session, notify students on WhatsApp and return one
-                lesson credit per booking in a single transaction.
+                {t(
+                  'Preview a window, then cancel every affected session, notify students on WhatsApp and return one lesson credit per booking in a single transaction.',
+                )}
               </p>
             </div>
 
             <div className="card overflow-hidden">
               <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
-                <h2 className="text-[13.5px] font-extrabold">Recent closures</h2>
+                <h2 className="text-[13.5px] font-extrabold">{t('Recent closures')}</h2>
                 <Badge tone="neutral">{closures.data?.length ?? 0}</Badge>
               </div>
               {closures.isLoading ? (
@@ -545,6 +586,7 @@ export default function SettingsPage() {
                         <p className="text-[10px] text-ink-600/55">
                           {DateTime.fromISO(closure.startsAt, { zone: 'utc' })
                             .setZone(data.tenant.timezone)
+                            .setLocale(localeTag(locale))
                             .toFormat('ccc d LLL · HH:mm')}
                           {' → '}
                           {DateTime.fromISO(closure.endsAt, { zone: 'utc' })
@@ -554,27 +596,27 @@ export default function SettingsPage() {
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <Badge tone="amber">{closure.lessonsCancelled} sessions</Badge>
-                        <Badge tone="green">{closure.creditsIssued} credits</Badge>
+                        <Badge tone="amber">{t('{count} sessions', { count: closure.lessonsCancelled })}</Badge>
+                        <Badge tone="green">{t('{count} credits', { count: closure.creditsIssued })}</Badge>
                       </div>
                     </div>
                   ))}
                 </div>
               ) : (
                 <div className="px-4 py-8 text-center text-[11.5px] font-semibold text-ink-600/55">
-                  No closures recorded yet.
+                  {t('No closures recorded yet.')}
                 </div>
               )}
             </div>
           </div>
 
           <div className="card p-4 sm:p-5">
-            <p className="eyebrow">How it works</p>
+            <p className="eyebrow">{t('How it works')}</p>
             <ul className="mt-3 space-y-2.5 text-[11.5px] leading-relaxed text-ink-600/70">
-              <li>• A closure is scoped to the selected time window, optionally one resource.</li>
-              <li>• Every booking in that window is cancelled and one credit is returned per student.</li>
-              <li>• Students receive the weather credit template on WhatsApp; opt-outs are skipped.</li>
-              <li>• Open recovery campaigns for affected sessions are closed automatically.</li>
+              <li>• {t('A closure is scoped to the selected time window, optionally one resource.')}</li>
+              <li>• {t('Every booking in that window is cancelled and one credit is returned per student.')}</li>
+              <li>• {t('Students receive the weather credit template on WhatsApp; opt-outs are skipped.')}</li>
+              <li>• {t('Open recovery campaigns for affected sessions are closed automatically.')}</li>
             </ul>
           </div>
         </div>
@@ -629,6 +671,7 @@ function WeatherModal({
   currency: string;
 }) {
   const toast = useToast();
+  const { locale, t } = useI18n();
   const [form, setForm] = useState(() => {
     const now = DateTime.now().setZone(timezone);
     return {
@@ -655,10 +698,10 @@ function WeatherModal({
       })) as WeatherPreview;
       setPreview(result);
       if (result.lessonCount === 0) {
-        toast.push('No sessions in that window', { description: 'Try a wider window or a different day.' });
+        toast.push(t('No sessions in that window'), { description: t('Try a wider window or a different day.') });
       }
     } catch (error) {
-      toast.error('Preview failed', error instanceof Error ? error.message : undefined);
+      toast.error(t('Preview failed'), error instanceof Error ? error.message : undefined);
     } finally {
       setLoading(false);
     }
@@ -673,13 +716,16 @@ function WeatherModal({
         reason: form.reason || undefined,
       })) as WeatherClosure & { valueProtectedCents?: number };
       toast.success(
-        'Closure processed',
-        `${result.lessonsCancelled} sessions cancelled · ${result.creditsIssued} credits issued.`,
+        t('Closure processed'),
+        t('{lessons} sessions cancelled · {credits} credits issued.', {
+          lessons: result.lessonsCancelled,
+          credits: result.creditsIssued,
+        }),
       );
       onCreated?.();
       onClose();
     } catch (error) {
-      toast.error('Could not close the window', error instanceof Error ? error.message : undefined);
+      toast.error(t('Could not close the window'), error instanceof Error ? error.message : undefined);
     } finally {
       setConfirming(false);
     }
@@ -689,13 +735,13 @@ function WeatherModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Weather closure"
-      description="Preview the impact, then cancel every session in the window and issue credits."
+      title={t('Weather closure')}
+      description={t('Preview the impact, then cancel every session in the window and issue credits.')}
       width="lg"
       footer={
         <>
           <Button variant="ghost" size="md" onClick={previewWindow} loading={loading}>
-            Preview impact
+            {t('Preview impact')}
           </Button>
           <Button
             variant="danger"
@@ -704,41 +750,45 @@ function WeatherModal({
             loading={confirming}
             onClick={confirm}
           >
-            <CloudRain size={15} /> Cancel {preview?.lessonCount ?? 0} sessions
+            <CloudRain size={15} /> {t('Cancel {count} sessions', { count: preview?.lessonCount ?? 0 })}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Date">
+          <Field label={t('Date')}>
             <TextInput type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} />
           </Field>
-          <Field label="From">
+          <Field label={t('From')}>
             <TextInput type="time" value={form.start} onChange={(event) => setForm({ ...form, start: event.target.value })} />
           </Field>
-          <Field label="To">
+          <Field label={t('To')}>
             <TextInput type="time" value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })} />
           </Field>
         </div>
-        <Field label="Reason" hint="Defaults to the sector's weather reason.">
+        <Field label={t('Reason')} hint={t("Defaults to the sector's weather reason.")}>
           <TextInput
             value={form.reason}
             onChange={(event) => setForm({ ...form, reason: event.target.value })}
-            placeholder="Rain — courts unplayable"
+            placeholder={t('Rain — courts unplayable')}
           />
         </Field>
 
         {preview ? (
           <div className="space-y-3">
             <div className="grid gap-2 sm:grid-cols-3">
-              <Snapshot label="Sessions" value={`${preview.lessonCount}`} />
-              <Snapshot label="Students" value={`${preview.studentCount}`} />
-              <Snapshot label="Credits" value={`${preview.creditsToIssue}`} />
+              <Snapshot label={t('Sessions')} value={`${preview.lessonCount}`} />
+              <Snapshot label={t('Students')} value={`${preview.studentCount}`} />
+              <Snapshot label={t('Credits')} value={`${preview.creditsToIssue}`} />
             </div>
             <div className="rounded-xl border border-line bg-moss-50/50 px-3 py-2.5">
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-ink-600/50">Value at risk</p>
-              <p className="text-[16px] font-extrabold tracking-[-0.03em]">{money(preview.valueAtRiskCents, currency)}</p>
+              <p className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-ink-600/50">
+                {t('Value at risk')}
+              </p>
+              <p className="text-[16px] font-extrabold tracking-[-0.03em]">
+                {money(preview.valueAtRiskCents, currency, false, locale)}
+              </p>
             </div>
             <div className="divide-y divide-line/70 overflow-hidden rounded-xl border border-line">
               {preview.lessons.map((lesson) => (
@@ -746,18 +796,21 @@ function WeatherModal({
                   <div className="min-w-0">
                     <p className="truncate text-[11.5px] font-extrabold">{lesson.title}</p>
                     <p className="text-[10px] text-ink-600/55">
-                      {DateTime.fromISO(lesson.startsAt, { zone: 'utc' }).setZone(timezone).toFormat('ccc d LLL · HH:mm')} ·{' '}
-                      {lesson.resource ?? 'TBC'}
+                      {DateTime.fromISO(lesson.startsAt, { zone: 'utc' })
+                        .setZone(timezone)
+                        .setLocale(localeTag(locale))
+                        .toFormat('ccc d LLL · HH:mm')}{' '}
+                      · {lesson.resource ?? t('TBC')}
                     </p>
                   </div>
-                  <Badge tone="amber">{lesson.participants} students</Badge>
+                  <Badge tone="amber">{t('{count} students', { count: lesson.participants })}</Badge>
                 </div>
               ))}
             </div>
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-[11.5px] font-semibold text-ink-600/55">
-            Run a preview to see exactly which sessions and credits will be affected.
+            {t('Run a preview to see exactly which sessions and credits will be affected.')}
           </div>
         )}
       </div>

@@ -10,14 +10,17 @@ import {
   Clock3,
   Filter,
   Plus,
+  Search,
   Sparkles,
   Users,
 } from 'lucide-react';
-import type { Lesson, Summary } from '@/lib/types';
+import type { Lesson, StudentSummary, Summary } from '@/lib/types';
 import { api } from '@/lib/api';
 import { money, toUtcIso } from '@/lib/format';
+import { localeTag } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
 import { useSession } from '@/components/session';
+import { useI18n } from '@/components/locale';
 import { LessonTile } from '@/components/lesson-card';
 import { LessonDrawer } from '@/components/lesson-drawer';
 import {
@@ -51,6 +54,7 @@ const durationOptions = [30, 45, 60, 75, 90, 120];
 
 export default function CalendarPage() {
   const { me } = useSession();
+  const { locale, t } = useI18n();
   const toast = useToast();
   const timezone = me.tenant.timezone;
   const [anchor, setAnchor] = useState(() => DateTime.now().setZone(timezone).startOf('week'));
@@ -99,16 +103,18 @@ export default function CalendarPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Schedule"
-        title="The week on court"
-        description="Every session, seat and waitlisted replacement in one grid. Tap a lesson to send reminders or recover an empty seat."
+        eyebrow={t('Schedule')}
+        title={t('The week on court')}
+        description={t(
+          'Every session, seat and waitlisted replacement in one grid. Tap a lesson to send reminders or recover an empty seat.',
+        )}
         actions={
           <>
             <Button variant="secondary" size="md" onClick={() => setAnchor(DateTime.now().setZone(timezone).startOf('week'))}>
-              <CalendarDays size={15} /> Today
+              <CalendarDays size={15} /> {t('Today')}
             </Button>
             <Button variant="primary" size="md" onClick={() => setCreateOpen(true)}>
-              <Plus size={15} /> New lesson
+              <Plus size={15} /> {t('New lesson')}
             </Button>
           </>
         }
@@ -120,23 +126,24 @@ export default function CalendarPage() {
             type="button"
             onClick={() => setAnchor(anchor.minus({ weeks: 1 }))}
             className="grid size-9 place-items-center rounded-xl border border-line bg-white text-ink-700 transition hover:bg-moss-50"
-            aria-label="Previous week"
+            aria-label={t('Previous week')}
           >
             <ChevronLeft size={16} />
           </button>
           <div className="min-w-[190px] text-center">
             <p className="text-[13px] font-extrabold tracking-[-0.01em]">
-              {weekStart.toFormat('d LLL')} – {weekStart.plus({ days: 6 }).toFormat('d LLL yyyy')}
+              {weekStart.setLocale(localeTag(locale)).toFormat('d LLL')} –{' '}
+              {weekStart.plus({ days: 6 }).setLocale(localeTag(locale)).toFormat('d LLL yyyy')}
             </p>
             <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-600/45">
-              {weekStart.toFormat('LLLL yyyy')}
+              {weekStart.setLocale(localeTag(locale)).toFormat('LLLL yyyy')}
             </p>
           </div>
           <button
             type="button"
             onClick={() => setAnchor(anchor.plus({ weeks: 1 }))}
             className="grid size-9 place-items-center rounded-xl border border-line bg-white text-ink-700 transition hover:bg-moss-50"
-            aria-label="Next week"
+            aria-label={t('Next week')}
           >
             <ChevronRight size={16} />
           </button>
@@ -145,13 +152,13 @@ export default function CalendarPage() {
         <div className="flex flex-wrap items-center gap-3">
           <div className="hidden items-center gap-4 text-[11px] font-bold text-ink-600/70 md:flex">
             <span className="inline-flex items-center gap-1.5">
-              <Users size={13} /> {lessons?.length ?? 0} sessions
+              <Users size={13} /> {t('{count} sessions', { count: lessons?.length ?? 0 })}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <Clock3 size={13} /> {takenSeats}/{totalSeats} seats
+              <Clock3 size={13} /> {t('{taken}/{total} seats', { taken: takenSeats, total: totalSeats })}
             </span>
             <span className={cn('inline-flex items-center gap-1.5', openSeats > 0 ? 'text-amber-700' : 'text-emerald-700')}>
-              {openSeats} open
+              {t('{count} open', { count: openSeats })}
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -161,7 +168,7 @@ export default function CalendarPage() {
               onChange={(event) => setCoachId(event.target.value)}
               className="h-9 w-[170px] text-[12px]"
             >
-              <option value="all">All coaches</option>
+              <option value="all">{t('All coaches')}</option>
               {(coaches ?? []).map((coach) => (
                 <option key={coach.id} value={coach.id}>
                   {coach.name}
@@ -181,7 +188,7 @@ export default function CalendarPage() {
                 return (
                   <div key={day.toISODate()} className={cn('px-3 py-2.5 text-center', isToday && 'bg-lime-400/20')}>
                     <p className="text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-ink-600/50">
-                      {day.toFormat('ccc')}
+                      {day.setLocale(localeTag(locale)).toFormat('ccc')}
                     </p>
                     <p
                       className={cn(
@@ -218,7 +225,7 @@ export default function CalendarPage() {
                     ) : dayLessons.length === 0 ? (
                       <div className="flex h-24 items-center justify-center rounded-xl border border-dashed border-line/80">
                         <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-ink-600/30">
-                          Open
+                          {t('Open')}
                         </span>
                       </div>
                     ) : (
@@ -235,7 +242,7 @@ export default function CalendarPage() {
                       <div className="pt-1">
                         <ProgressBar value={seats === 0 ? 0 : (taken / seats) * 100} tone={taken === seats ? 'lime' : 'dark'} />
                         <p className="mt-1 text-[9px] font-bold uppercase tracking-[0.08em] text-ink-600/40">
-                          {taken}/{seats} seats
+                          {t('{taken}/{seats} seats', { taken, seats })}
                         </p>
                       </div>
                     ) : null}
@@ -249,19 +256,20 @@ export default function CalendarPage() {
 
       <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-ink-600/60">
         <span className="inline-flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-amber-400" /> Open seat
+          <span className="size-2 rounded-full bg-amber-400" /> {t('Open seat')}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-emerald-500" /> Full
+          <span className="size-2 rounded-full bg-emerald-500" /> {t('Full')}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-ink-950/20" /> Completed
+          <span className="size-2 rounded-full bg-ink-950/20" /> {t('Completed')}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-red-400" /> Cancelled
+          <span className="size-2 rounded-full bg-red-400" /> {t('Cancelled')}
         </span>
         <span className="ml-auto inline-flex items-center gap-1.5">
-          <Sparkles size={12} className="text-ink-600/40" /> Reminders fire T-{summary?.tenant.reminderHours ?? 24}h
+          <Sparkles size={12} className="text-ink-600/40" />{' '}
+          {t('Reminders fire T-{hours}h', { hours: summary?.tenant.reminderHours ?? 24 })}
         </span>
       </div>
 
@@ -304,7 +312,21 @@ function CreateLessonModal({
   onCreated: () => void;
 }) {
   const toast = useToast();
+  const { locale, t } = useI18n();
   const [loading, setLoading] = useState(false);
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [studentQuery, setStudentQuery] = useState('');
+  const { data: students } = useSWR<StudentSummary[]>(open ? '/students' : null);
+  const roster = (students ?? []).filter((student) => student.status !== 'archived');
+  const query = studentQuery.trim().toLowerCase();
+  const queryDigits = query.replace(/\D/g, '');
+  const filteredRoster = query
+    ? roster.filter(
+        (student) =>
+          student.fullName.toLowerCase().includes(query) ||
+          (queryDigits.length > 0 && student.phone.replace(/\D/g, '').includes(queryDigits)),
+      )
+    : roster;
   const [form, setForm] = useState(() => {
     const now = DateTime.now().setZone(timezone);
     const start = now.hour < 20 ? now.set({ hour: 18, minute: 0 }) : now.plus({ days: 1 }).set({ hour: 18, minute: 0 });
@@ -326,19 +348,33 @@ function CreateLessonModal({
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
 
+  const close = () => {
+    setStudentQuery('');
+    onClose();
+  };
+
+  const toggleStudent = (studentId: string) => {
+    setSelectedStudentIds((current) => {
+      if (current.includes(studentId)) return current.filter((id) => id !== studentId);
+      if (current.length >= form.capacity) return current;
+      return [...current, studentId];
+    });
+  };
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setLoading(true);
     try {
       const selectedCoach = form.coachId || coaches[0]?.id;
-      if (!selectedCoach) throw new Error('Create a coach account first');
+      if (!selectedCoach) throw new Error(t('Create a coach account first'));
+      if (selectedStudentIds.length > form.capacity) throw new Error(t('More students than seats'));
       const startsAt = toUtcIso(form.date, form.time, timezone);
       const endsAt = DateTime.fromISO(startsAt)
         .plus({ minutes: form.duration })
         .toUTC()
         .toISO();
       await api.post('/lessons', {
-        title: form.title.trim() || 'New session',
+        title: form.title.trim() || t('New session'),
         coachId: selectedCoach,
         resourceId: form.resourceId || resources[0]?.id,
         kind: form.capacity === 1 ? 'individual' : 'group',
@@ -349,12 +385,15 @@ function CreateLessonModal({
         levelMax: form.levelMax,
         priceCents: form.price,
         repeatWeeks: form.repeatWeeks,
+        participants: selectedStudentIds.map((studentId) => ({ studentId })),
       });
-      toast.success('Lesson scheduled', 'Reminder jobs were queued automatically.');
+      toast.success(t('Lesson scheduled'), t('Reminder jobs were queued automatically.'));
+      setSelectedStudentIds([]);
+      setStudentQuery('');
       onCreated();
       onClose();
     } catch (error) {
-      toast.error('Could not create lesson', error instanceof Error ? error.message : undefined);
+      toast.error(t('Could not create lesson'), error instanceof Error ? error.message : undefined);
     } finally {
       setLoading(false);
     }
@@ -363,34 +402,34 @@ function CreateLessonModal({
   return (
     <Modal
       open={open}
-      onClose={onClose}
-      title="Schedule a lesson"
-      description="Reminders and completion jobs are queued as soon as the lesson exists."
+      onClose={close}
+      title={t('Schedule a lesson')}
+      description={t('Reminders and completion jobs are queued as soon as the lesson exists.')}
       width="lg"
       footer={
         <>
-          <Button variant="ghost" size="md" onClick={onClose} type="button">
-            Cancel
+          <Button variant="ghost" size="md" onClick={close} type="button">
+            {t('Cancel')}
           </Button>
           <Button variant="primary" size="md" form="create-lesson" type="submit" loading={loading}>
-            <Plus size={15} /> Schedule lesson
+            <Plus size={15} /> {t('Schedule lesson')}
           </Button>
         </>
       }
     >
       <form id="create-lesson" onSubmit={submit} className="space-y-4">
-        <Field label="Title">
+        <Field label={t('Title')}>
           <TextInput
             value={form.title}
             onChange={(event) => set('title', event.target.value)}
-            placeholder="Adult intermediate clinic"
+            placeholder={t('Adult intermediate clinic')}
             required
             minLength={2}
           />
         </Field>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Coach">
+          <Field label={t('Coach')}>
             <Select value={form.coachId} onChange={(event) => set('coachId', event.target.value)}>
               {coaches.map((coach) => (
                 <option key={coach.id} value={coach.id}>
@@ -399,7 +438,7 @@ function CreateLessonModal({
               ))}
             </Select>
           </Field>
-          <Field label="Court / studio">
+          <Field label={t('Court / studio')}>
             <Select value={form.resourceId} onChange={(event) => set('resourceId', event.target.value)}>
               {resources.map((resource) => (
                 <option key={resource.id} value={resource.id}>
@@ -408,49 +447,54 @@ function CreateLessonModal({
               ))}
             </Select>
           </Field>
-          <Field label="Date">
+          <Field label={t('Date')}>
             <TextInput type="date" value={form.date} onChange={(event) => set('date', event.target.value)} required />
           </Field>
-          <Field label="Start time">
+          <Field label={t('Start time')}>
             <TextInput type="time" value={form.time} onChange={(event) => set('time', event.target.value)} required />
           </Field>
-          <Field label="Duration">
+          <Field label={t('Duration')}>
             <Select value={form.duration} onChange={(event) => set('duration', Number(event.target.value))}>
               {durationOptions.map((minutes) => (
                 <option key={minutes} value={minutes}>
-                  {minutes} minutes
+                  {t('{minutes} minutes', { minutes })}
                 </option>
               ))}
             </Select>
           </Field>
-          <Field label="Repeat weekly">
+          <Field label={t('Repeat weekly')}>
             <Select value={form.repeatWeeks} onChange={(event) => set('repeatWeeks', Number(event.target.value))}>
               {[1, 2, 3, 4, 6, 8].map((weeks) => (
                 <option key={weeks} value={weeks}>
-                  {weeks} week{weeks > 1 ? 's' : ''}
+                  {t(weeks > 1 ? '{weeks} weeks' : '{weeks} week', { weeks })}
                 </option>
               ))}
             </Select>
           </Field>
-          <Field label="Capacity">
+          <Field label={t('Capacity')}>
             <TextInput
               type="number"
               min={1}
               max={50}
               value={form.capacity}
-              onChange={(event) => set('capacity', Number(event.target.value))}
+              onChange={(event) => {
+                const capacity = Number(event.target.value);
+                set('capacity', capacity);
+                setSelectedStudentIds((current) => current.slice(0, Math.max(0, capacity)));
+              }}
             />
           </Field>
-          <Field label={`Price per seat (${currency})`}>
+          <Field label={t('Price per seat')}>
             <TextInput
               type="number"
               min={0}
-              step={100}
-              value={form.price}
-              onChange={(event) => set('price', Number(event.target.value))}
+              step="1.00"
+              suffix={currency}
+              value={form.price / 100}
+              onChange={(event) => set('price', Math.round(Number(event.target.value) * 100))}
             />
           </Field>
-          <Field label="Level min">
+          <Field label={t('Level min')}>
             <TextInput
               type="number"
               min={1}
@@ -460,7 +504,7 @@ function CreateLessonModal({
               onChange={(event) => set('levelMin', Number(event.target.value))}
             />
           </Field>
-          <Field label="Level max">
+          <Field label={t('Level max')}>
             <TextInput
               type="number"
               min={1}
@@ -473,8 +517,83 @@ function CreateLessonModal({
         </div>
 
         <div className="flex items-center justify-between rounded-xl bg-paper px-3.5 py-2.5">
-          <span className="text-[11px] font-bold text-ink-600/65">Seat value</span>
-          <Badge tone="lime">{money(form.price, currency)}</Badge>
+          <span className="text-[11px] font-bold text-ink-600/65">{t('Seat value')}</span>
+          <Badge tone="lime">{money(form.price, currency, false, locale)}</Badge>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-ink-600/60">{t('Students')}</p>
+            <span className="text-[11px] font-semibold text-ink-600/55">
+              {t('{taken}/{seats} seats', { taken: selectedStudentIds.length, seats: form.capacity })}
+            </span>
+          </div>
+          {roster.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-line px-3 py-3 text-[11px] font-semibold text-ink-600/50">
+              {t('No students yet. Add them on the Students page first.')}
+            </p>
+          ) : (
+            <>
+              <div className="relative">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-600/45" />
+                <TextInput
+                  value={studentQuery}
+                  onChange={(event) => setStudentQuery(event.target.value)}
+                  placeholder={t('Search name or phone')}
+                  aria-label={t('Search name or phone')}
+                  className="h-9 pl-9 text-[12px]"
+                />
+              </div>
+              {filteredRoster.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-line px-3 py-3 text-[11px] font-semibold text-ink-600/50">
+                  {t('No students match')}
+                </p>
+              ) : (
+                <div className="max-h-48 divide-y divide-line/70 overflow-y-auto rounded-xl border border-line">
+                  {filteredRoster.map((student) => {
+                    const checked = selectedStudentIds.includes(student.id);
+                    const full = !checked && selectedStudentIds.length >= form.capacity;
+                    return (
+                      <label
+                        key={student.id}
+                        className={cn(
+                          'flex items-center gap-2.5 px-3 py-2 transition',
+                          checked ? 'bg-lime-400/10' : 'bg-white',
+                          full ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-moss-50',
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={full}
+                          onChange={() => toggleStudent(student.id)}
+                          className="size-3.5 accent-lime-500"
+                        />
+                        <span className="min-w-0 flex-1 truncate text-[12px] font-extrabold text-ink-950">
+                          {student.fullName}
+                        </span>
+                        <span className="text-[10.5px] font-semibold text-ink-600/55">
+                          {t('Level {level}', { level: student.level.toFixed(1) })}
+                        </span>
+                        {student.creditBalance > 0 ? (
+                          <Badge tone="lime">
+                            {t(student.creditBalance === 1 ? '{count} credit' : '{count} credits', {
+                              count: student.creditBalance,
+                            })}
+                          </Badge>
+                        ) : null}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+          {form.repeatWeeks > 1 ? (
+            <p className="text-[11px] font-semibold text-ink-600/55">
+              {t('Selected students are booked into every weekly occurrence.')}
+            </p>
+          ) : null}
         </div>
       </form>
     </Modal>

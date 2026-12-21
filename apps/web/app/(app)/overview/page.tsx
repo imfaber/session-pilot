@@ -18,8 +18,10 @@ import {
 import type { Summary } from '@/lib/types';
 import { api } from '@/lib/api';
 import { dateLong, durationLabel, money, percent, relative, timeRange } from '@/lib/format';
+import { localeTag } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
 import { useSession } from '@/components/session';
+import { useI18n } from '@/components/locale';
 import { RecoveryBars, Ring } from '@/components/charts';
 import { LessonRow } from '@/components/lesson-card';
 import { LessonDrawer } from '@/components/lesson-drawer';
@@ -37,6 +39,7 @@ import { useToast } from '@/components/toast';
 
 export default function OverviewPage() {
   const { me } = useSession();
+  const { locale, t } = useI18n();
   const toast = useToast();
   const { data: summary, mutate, isLoading } = useSWR<Summary>('/dashboard/summary', {
     refreshInterval: 25_000,
@@ -53,18 +56,21 @@ export default function OverviewPage() {
   const { kpis } = summary;
   const firstName = me.user.name.split(' ')[0];
   const hour = Number(
-    new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: 'numeric', hour12: false }).format(new Date()),
+    new Intl.DateTimeFormat(localeTag(locale), { timeZone: timezone, hour: 'numeric', hour12: false }).format(new Date()),
   );
-  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const greeting = hour < 12 ? t('Good morning') : hour < 18 ? t('Good afternoon') : t('Good evening');
 
   const respondOffer = async (offerId: string, action: 'accept' | 'decline') => {
     setBusy(offerId);
     try {
       await api.post(`/recovery/offers/${offerId}/${action}`);
-      toast.success(action === 'accept' ? 'Offer accepted' : 'Offer declined', 'The pipeline has been updated.');
+      toast.success(
+        action === 'accept' ? t('Offer accepted') : t('Offer declined'),
+        t('The pipeline has been updated.'),
+      );
       await mutate();
     } catch (error) {
-      toast.error('Could not update offer', error instanceof Error ? error.message : undefined);
+      toast.error(t('Could not update offer'), error instanceof Error ? error.message : undefined);
     } finally {
       setBusy(null);
     }
@@ -73,9 +79,11 @@ export default function OverviewPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow={`${summary.monthLabel} · operations brief`}
-        title={`${greeting}, ${firstName}.`}
-        description="Here is what the Pilot handled, what needs a human, and what is happening on court today."
+        eyebrow={t('{month} · operations brief', { month: summary.monthLabel })}
+        title={t('{greeting}, {name}.', { greeting, name: firstName })}
+        description={t(
+          'Here is what the Pilot handled, what needs a human, and what is happening on court today.',
+        )}
       />
 
       <div className="relative overflow-hidden rounded-[22px] bg-ink-950 px-5 py-4 text-white sm:px-6">
@@ -91,12 +99,20 @@ export default function OverviewPage() {
             </span>
             <div>
               <p className="text-[13.5px] font-extrabold tracking-[-0.01em]">
-                The Pilot recovered {kpis.recoveredSlots} slots worth{' '}
-                <span className="text-lime-300">{money(kpis.recoveredValueCents, currency)}</span> this month.
+                {t('The Pilot recovered {slots} slots worth {value} this month.', {
+                  slots: kpis.recoveredSlots,
+                  value: money(kpis.recoveredValueCents, currency, false, locale),
+                })}
               </p>
               <p className="mt-0.5 text-[11.5px] leading-relaxed text-white/50">
-                {kpis.adminMinutesSaved} admin minutes saved · {kpis.pendingConfirmations} confirmations still
-                pending · {kpis.creditsOutstanding} credits in wallets.
+                {t(
+                  '{minutes} admin minutes saved · {pending} confirmations still pending · {credits} credits in wallets.',
+                  {
+                    minutes: kpis.adminMinutesSaved,
+                    pending: kpis.pendingConfirmations,
+                    credits: kpis.creditsOutstanding,
+                  },
+                )}
               </p>
             </div>
           </div>
@@ -105,7 +121,7 @@ export default function OverviewPage() {
               href="/recovery"
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.06] px-3.5 text-[12px] font-bold text-white transition hover:bg-white/[0.12]"
             >
-              Recovery desk <ArrowUpRight size={13} />
+              {t('Recovery desk')} <ArrowUpRight size={13} />
             </Link>
           </div>
         </div>
@@ -115,38 +131,42 @@ export default function OverviewPage() {
         <StatCard
           icon={<Zap size={16} />}
           tone="lime"
-          label="Slots recovered"
+          label={t('Slots recovered')}
           value={String(kpis.recoveredSlots)}
-          detail={`${money(kpis.recoveredValueCents, currency)} saved`}
+          detail={t('{value} saved', { value: money(kpis.recoveredValueCents, currency, false, locale) })}
           footer={
             <div className="flex items-center gap-1 text-[10.5px] font-bold text-emerald-700">
-              <TrendingUp size={12} /> {percent(kpis.recoveryRate)} recovery rate
+              <TrendingUp size={12} /> {t('{rate} recovery rate', { rate: percent(kpis.recoveryRate) })}
             </div>
           }
         />
         <StatCard
           icon={<CheckCheck size={16} />}
           tone="mint"
-          label="Confirmations"
+          label={t('Confirmations')}
           value={percent(kpis.confirmationRate)}
-          detail={`${kpis.pendingConfirmations} awaiting reply`}
+          detail={t('{count} awaiting reply', { count: kpis.pendingConfirmations })}
           footer={<ProgressBar value={kpis.confirmationRate} tone="lime" />}
         />
         <StatCard
           icon={<Clock3 size={16} />}
           tone="sand"
-          label="Admin time saved"
-          value={durationLabel(kpis.adminMinutesSaved)}
-          detail={`${kpis.lessonsToday} lessons today`}
-          footer={<span className="text-[10.5px] font-bold text-ink-600/60">≈ 2 min per confirmation</span>}
+          label={t('Admin time saved')}
+          value={durationLabel(kpis.adminMinutesSaved, locale)}
+          detail={t('{count} lessons today', { count: kpis.lessonsToday })}
+          footer={<span className="text-[10.5px] font-bold text-ink-600/60">{t('≈ 2 min per confirmation')}</span>}
         />
         <StatCard
           icon={<Wallet size={16} />}
           tone="paper"
-          label="Credits outstanding"
+          label={t('Credits outstanding')}
           value={String(kpis.creditsOutstanding)}
-          detail={`${kpis.activeStudents} active students`}
-          footer={<span className="text-[10.5px] font-bold text-ink-600/60">{kpis.messageUsage.used} messages this month</span>}
+          detail={t('{count} active students', { count: kpis.activeStudents })}
+          footer={
+            <span className="text-[10.5px] font-bold text-ink-600/60">
+              {t('{count} messages this month', { count: kpis.messageUsage.used })}
+            </span>
+          }
         />
       </div>
 
@@ -155,24 +175,27 @@ export default function OverviewPage() {
           <section className="card overflow-hidden">
             <div className="flex items-center justify-between gap-3 px-4 pt-4 sm:px-5">
               <div>
-                <p className="eyebrow">On court today</p>
+                <p className="eyebrow">{t('On court today')}</p>
                 <h2 className="mt-1 text-[17px] font-extrabold tracking-[-0.025em]">
-                  {dateLong(summary.generatedAt, timezone)} · {summary.today.length} sessions
+                  {t('{date} · {count} sessions', {
+                    date: dateLong(summary.generatedAt, timezone, locale),
+                    count: summary.today.length,
+                  })}
                 </h2>
               </div>
               <Link
                 href="/calendar"
                 className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1.5 text-[11px] font-bold text-ink-700 transition hover:bg-moss-50"
               >
-                <CalendarDays size={13} /> Week view
+                <CalendarDays size={13} /> {t('Week view')}
               </Link>
             </div>
             <div className="mt-2 divide-y divide-line/60 px-2 pb-2 sm:px-3">
               {summary.today.length === 0 ? (
                 <EmptyState
                   icon={<CalendarDays size={19} />}
-                  title="Nothing scheduled today"
-                  description="Use the calendar to add a lesson or check tomorrow's plan."
+                  title={t('Nothing scheduled today')}
+                  description={t("Use the calendar to add a lesson or check tomorrow's plan.")}
                 />
               ) : (
                 summary.today.map((lesson) => (
@@ -187,7 +210,7 @@ export default function OverviewPage() {
             </div>
             <div className="flex items-center justify-between border-t border-line bg-moss-50/40 px-5 py-2.5">
               <span className="text-[10.5px] font-bold text-ink-600/60">
-                Utilisation today {percent(kpis.utilisation)}
+                {t('Utilisation today {value}', { value: percent(kpis.utilisation) })}
               </span>
               <div className="w-28">
                 <ProgressBar value={kpis.utilisation} />
@@ -199,12 +222,12 @@ export default function OverviewPage() {
             <div className="flex items-start justify-between gap-3 px-4 pt-4 sm:px-5">
               <div>
                 <p className="eyebrow flex items-center gap-1.5 text-amber-700/70">
-                  <span className="size-1.5 animate-pulse rounded-full bg-amber-500" /> Live recovery
+                  <span className="size-1.5 animate-pulse rounded-full bg-amber-500" /> {t('Live recovery')}
                 </p>
-                <h2 className="mt-1 text-[17px] font-extrabold tracking-[-0.025em]">Empty seats being filled</h2>
+                <h2 className="mt-1 text-[17px] font-extrabold tracking-[-0.025em]">{t('Empty seats being filled')}</h2>
               </div>
               <Badge tone={summary.recoveryPipeline.length > 0 ? 'amber' : 'green'}>
-                {summary.recoveryPipeline.length} active
+                {t('{count} active', { count: summary.recoveryPipeline.length })}
               </Badge>
             </div>
 
@@ -212,8 +235,10 @@ export default function OverviewPage() {
               {summary.recoveryPipeline.length === 0 ? (
                 <EmptyState
                   icon={<Zap size={19} />}
-                  title="No open recovery campaigns"
-                  description="Every seat is covered. Cancellations will show up here with a live offer countdown."
+                  title={t('No open recovery campaigns')}
+                  description={t(
+                    'Every seat is covered. Cancellations will show up here with a live offer countdown.',
+                  )}
                   className="rounded-2xl border border-dashed border-line py-8"
                 />
               ) : (
@@ -237,8 +262,8 @@ export default function OverviewPage() {
           <section className="card p-4 sm:p-5">
             <div className="flex items-start justify-between">
               <div>
-                <p className="eyebrow">Last 8 weeks</p>
-                <h2 className="mt-1 text-[17px] font-extrabold tracking-[-0.025em]">Recovery wins</h2>
+                <p className="eyebrow">{t('Last 8 weeks')}</p>
+                <h2 className="mt-1 text-[17px] font-extrabold tracking-[-0.025em]">{t('Recovery wins')}</h2>
               </div>
               <span className="grid size-9 place-items-center rounded-xl bg-lime-400/25 text-ink-800">
                 <TrendingUp size={16} />
@@ -250,8 +275,11 @@ export default function OverviewPage() {
             <div className="mt-4 border-t border-line pt-4">
               <Ring
                 value={kpis.recoveryRate}
-                label="Slots saved"
-                sublabel={`Average fill time ${kpis.avgMinutesToFill} min · ${money(kpis.recoveredValueCents, currency)} revenue protected.`}
+                label={t('Slots saved')}
+                sublabel={t('Average fill time {minutes} min · {value} revenue protected.', {
+                  minutes: kpis.avgMinutesToFill,
+                  value: money(kpis.recoveredValueCents, currency, false, locale),
+                })}
               />
             </div>
           </section>
@@ -260,19 +288,19 @@ export default function OverviewPage() {
             <div className="flex items-center justify-between px-4 pt-4 sm:px-5">
               <div>
                 <p className="eyebrow">WhatsApp</p>
-                <h2 className="mt-1 text-[17px] font-extrabold tracking-[-0.025em]">Last messages out</h2>
+                <h2 className="mt-1 text-[17px] font-extrabold tracking-[-0.025em]">{t('Last messages out')}</h2>
               </div>
               <Link
                 href="/inbox"
                 className="grid size-8 place-items-center rounded-full border border-line text-ink-700 transition hover:bg-moss-50"
-                aria-label="Open inbox"
+                aria-label={t('Open inbox')}
               >
                 <MessageCircle size={14} />
               </Link>
             </div>
             <div className="mt-2 divide-y divide-line/60 px-3 pb-2">
               {summary.recentMessages.length === 0 ? (
-                <EmptyState icon={<MessageCircle size={18} />} title="No messages yet" />
+                <EmptyState icon={<MessageCircle size={18} />} title={t('No messages yet')} />
               ) : (
                 summary.recentMessages.slice(0, 5).map((message) => (
                   <div key={message.id} className="flex items-start gap-2.5 px-1 py-2.5">
@@ -282,10 +310,10 @@ export default function OverviewPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <p className="truncate text-[12px] font-extrabold text-ink-950">
-                          {message.studentName ?? 'Student'}
+                          {message.studentName ?? t('Student')}
                         </p>
                         <span className="shrink-0 text-[9.5px] font-bold uppercase tracking-[0.08em] text-ink-600/40">
-                          {relative(message.createdAt)}
+                          {relative(message.createdAt, locale)}
                         </span>
                       </div>
                       <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-ink-600/70">{message.body}</p>
@@ -295,7 +323,10 @@ export default function OverviewPage() {
               )}
             </div>
             <div className="border-t border-line bg-moss-50/40 px-4 py-2.5 text-[10.5px] font-bold text-ink-600/60">
-              {summary.kpis.messageUsage.used} of {summary.kpis.messageUsage.limit} monthly messages used
+              {t('{used} of {limit} monthly messages used', {
+                used: summary.kpis.messageUsage.used,
+                limit: summary.kpis.messageUsage.limit,
+              })}
             </div>
           </section>
         </div>
@@ -327,6 +358,7 @@ function RecoveryMini({
   onAccept: (offerId: string) => void;
   onDecline: (offerId: string) => void;
 }) {
+  const { locale, t } = useI18n();
   const [seconds, setSeconds] = useState(campaign.secondsRemaining ?? 0);
   useEffect(() => {
     setSeconds(campaign.secondsRemaining ?? 0);
@@ -342,8 +374,9 @@ function RecoveryMini({
         <div className="min-w-0">
           <p className="truncate text-[12.5px] font-extrabold text-ink-950">{campaign.lesson.title}</p>
           <p className="mt-0.5 text-[10.5px] font-semibold text-ink-600/65">
-            {dateLong(campaign.lesson.startsAt, timezone)} · {timeRange(campaign.lesson.startsAt, campaign.lesson.endsAt, timezone)} ·{' '}
-            {money(campaign.lesson.priceCents, currency)}
+            {dateLong(campaign.lesson.startsAt, timezone, locale)} ·{' '}
+            {timeRange(campaign.lesson.startsAt, campaign.lesson.endsAt, timezone)} ·{' '}
+            {money(campaign.lesson.priceCents, currency, false, locale)}
           </p>
         </div>
         <span className="shrink-0 rounded-lg bg-ink-950 px-2 py-1 text-[11px] font-extrabold tabular-nums text-lime-300">
@@ -363,7 +396,9 @@ function RecoveryMini({
             </span>
             <p className="min-w-0 truncate text-[11px] font-semibold text-ink-700">
               <span className="font-extrabold">{offer.studentName}</span> · L{offer.studentLevel?.toFixed(1)} ·{' '}
-              {offer.creditBalance ?? 0} credits
+              {t(offer.creditBalance === 1 ? '{count} credit' : '{count} credits', {
+                count: offer.creditBalance ?? 0,
+              })}
             </p>
           </div>
           <div className="flex gap-1.5">
@@ -374,7 +409,7 @@ function RecoveryMini({
               onClick={() => onDecline(offer.id)}
               className="h-7 bg-white px-2 text-[11px]"
             >
-              Decline
+              {t('Decline')}
             </Button>
             <Button
               size="sm"
@@ -383,20 +418,23 @@ function RecoveryMini({
               onClick={() => onAccept(offer.id)}
               className="h-7 px-2 text-[11px]"
             >
-              Accept
+              {t('Accept')}
             </Button>
           </div>
         </div>
       ) : (
         <p className={`mt-2 text-[11px] font-semibold text-ink-600/60`}>
           <span className="inline-flex items-center gap-1">
-            <Spinner className="size-3" /> Building the next offer
+            <Spinner className="size-3" /> {t('Building the next offer')}
           </span>
         </p>
       )}
       <div className="mt-2 flex items-center gap-2 text-[10px] font-bold text-ink-600/50">
-        <Users size={11} /> {campaign.candidateCount} candidates ranked · original seat:{' '}
-        {campaign.originalStudent?.name ?? 'unknown'}
+        <Users size={11} />{' '}
+        {t('{count} candidates ranked · original seat: {name}', {
+          count: campaign.candidateCount,
+          name: campaign.originalStudent?.name ?? t('unknown'),
+        })}
       </div>
     </div>
   );

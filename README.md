@@ -100,6 +100,16 @@ docker compose exec api node dist/scripts/bootstrap.js
 
 If the bootstrap variables are omitted on an empty database, the API still boots and reports `"bootstrap": "not-configured"`; no login exists until you provide credentials.
 
+To fill an existing workspace with sample students for testing:
+
+```bash
+npm run seed:students                                  # 100 students
+SEED_STUDENT_COUNT=250 npm run seed:students           # custom count (1–1000)
+SEED_TENANT_SLUG=studio npm run seed:students          # required if multiple workspaces exist
+```
+
+The script is manual only and never runs automatically. It inserts students with unique phone numbers, credit ledger entries for packages, varied levels, schedules, consent and attendance data; it does not delete existing data.
+
 ---
 
 ## Running the API and web outside Docker
@@ -238,7 +248,7 @@ All routes except `/health`, `/auth/*` and `/webhooks/whatsapp` require the sess
 | Auth | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` |
 | Dashboard | `GET /dashboard/summary`, `/dashboard/activity`, `/dashboard/notifications`, `POST /dashboard/notifications/read`, `GET /dashboard/usage` |
 | Students | `GET/POST /students`, `GET/PATCH/DELETE /students/:id`, `POST /students/:id/credits`, `/feedback`, `/waitlist`, `/invite`, `/onboarding` |
-| Lessons | `GET/POST /lessons`, `GET /lessons/:id`, `POST /lessons/:id/participants`, `…/:participantId/cancel`, `…/no-show`, `POST /lessons/:id/reminders`, `/complete`, `/recover` |
+| Lessons | `GET/POST /lessons`, `GET/DELETE /lessons/:id`, `POST /lessons/:id/participants`, `…/:participantId/cancel`, `…/no-show`, `POST /lessons/:id/reminders`, `/complete`, `/recover` |
 | Recovery | `GET /recovery/pipeline`, `/history`, `/metrics`, `POST /recovery/offers/:id/accept`, `/decline`, `POST /recovery/campaigns/:id/retry` |
 | Weather | `POST /weather/preview`, `GET/POST /weather/closures` |
 | Inbox | `GET /conversations`, `GET /conversations/:studentId/messages`, `POST /conversations/:studentId/read`, `POST /simulator/inbound` |

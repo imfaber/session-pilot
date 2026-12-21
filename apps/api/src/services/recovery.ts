@@ -14,6 +14,7 @@ import { conflict, notFound } from '../core/errors';
 import { newId, newToken } from '../core/crypto';
 import { eligibleCandidates, type RecoveryCandidate } from '../domain/recovery';
 import { localMeta, monthBounds } from '../core/time';
+import { formatMoney, normalizeLocale, tr } from '../i18n/messages';
 import { audit } from './audit';
 import { applyCreditDelta } from './credits';
 import { notifyTx } from './notifications';
@@ -52,6 +53,7 @@ export class RecoveryService {
 
   async startCampaign(input: StartCampaignInput): Promise<{ id: string; offerId: string | null } | null> {
     const { tenant } = input;
+    const locale = normalizeLocale(tenant.locale);
     const now = this.deps.clock.now();
     const result = await this.deps.db.transaction(async (tx) => {
       const lessonResult = await tx.query<LessonRow>(
@@ -82,7 +84,17 @@ export class RecoveryService {
       );
       if (Number(seats.rows[0]?.count ?? 0) >= lesson.capacity) return null;
 
-      const candidates = await this.collectCandidates(tx, tenant, lesson, []);
+      const previouslyOffered = await tx.query<{ student_id: string }>(
+        `SELECT DISTINCT student_id FROM recovery_offers
+         WHERE tenant_id=$1 AND lesson_id=$2`,
+        [tenant.id, lesson.id],
+      );
+      const candidates = await this.collectCandidates(
+        tx,
+        tenant,
+        lesson,
+        previouslyOffered.rows.map((row) => row.student_id),
+      );
       const campaignId = newId();
       await tx.query(
         `INSERT INTO recovery_campaigns
@@ -107,8 +119,8 @@ export class RecoveryService {
         await notifyTx(tx, {
           tenantId: tenant.id,
           type: 'recovery',
-          title: 'No matching students for the open slot',
-          body: 'The waitlist has no eligible student. Add a student or retry later.',
+          title: tr(locale, 'No matching students for the open slot'),
+          body: tr(locale, 'The waitlist has no eligible student. Add a student or retry later.'),
           link: '/recovery',
         });
         return { id: campaignId, offerId: null };
@@ -133,6 +145,7 @@ export class RecoveryService {
     actor: UserRow | null,
     source: 'whatsapp' | 'dashboard' | 'simulator' = 'dashboard',
   ) {
+    const locale = normalizeLocale(tenant.locale);
     const now = this.deps.clock.now();
     const result = await this.deps.db.transaction(async (tx) => {
       const offerResult = await tx.query<OfferRow>(
@@ -230,20 +243,31 @@ export class RecoveryService {
       );
       await tx.query("UPDATE lessons SET status='recovered', updated_at=now() WHERE id=$1", [lesson.id]);
 
-      const local = localMeta(lesson.starts_at, tenant.timezone);
+      const local = localMeta(lesson.starts_at, tenant.timezone, locale);
       const firstName = student.full_name.split(' ')[0];
       await this.deps.messages.queueOutboundTx(tx, {
         tenantId: tenant.id,
         studentId: student.id,
-        body: `You are in, ${firstName}! ${lesson.title} on ${local.longDate} at ${local.time} is confirmed. See you there.`,
+        body: tr(locale, 'You are in, {firstName}! {title} on {date} at {time} is confirmed. See you there.', {
+          firstName,
+          title: lesson.title,
+          date: local.longDate,
+          time: local.time,
+        }),
         templateName: 'booking_confirmed',
         templateParams: [lesson.title, local.longDate, local.time],
+        templateLanguage: locale,
       });
       await notifyTx(tx, {
         tenantId: tenant.id,
         type: 'recovery',
-        title: `Slot recovered: ${student.full_name}`,
-        body: `${lesson.title} on ${local.longDate} at ${local.time} is full again. Value saved: €${(lesson.price_cents / 100).toFixed(2)}.`,
+        title: tr(locale, 'Slot recovered: {student}', { student: student.full_name }),
+        body: tr(locale, '{title} on {date} at {time} is full again. Value saved: {value}.', {
+          title: lesson.title,
+          date: local.longDate,
+          time: local.time,
+          value: formatMoney(lesson.price_cents, tenant.currency, locale),
+        }),
         link: '/recovery',
       });
       await audit(tx, {
@@ -369,8 +393,10 @@ export class RecoveryService {
       await notifyTx(tx, {
         tenantId: tenant.id,
         type: 'recovery',
-        title: 'Recovery list exhausted',
-        body: `No eligible student accepted ${lesson.title}. The slot is still open.`,
+        title: tr(normalizeLocale(tenant.locale), 'Recovery list exhausted'),
+        body: tr(normalizeLocale(tenant.locale), 'No eligible student accepted {title}. The slot is still open.', {
+          title: lesson.title,
+        }),
         link: '/recovery',
       });
       return null;
@@ -387,14 +413,25 @@ export class RecoveryService {
     candidate: RecoveryCandidate,
     rank: number,
   ): Promise<OfferRow> {
+    const locale = normalizeLocale(tenant.locale);
     const now = this.deps.clock.now();
     const ttl = tenant.recovery_offer_ttl_minutes;
     const expiresAt = new Date(now.getTime() + ttl * 60_000);
     const offerId = newId();
     const token = newToken();
-    const local = localMeta(lesson.starts_at, tenant.timezone);
+    const local = localMeta(lesson.starts_at, tenant.timezone, locale);
     const firstName = candidate.fullName.split(' ')[0];
-    const body = `Hi ${firstName}, a spot just opened for ${lesson.title} on ${local.longDate} at ${local.time}. First to accept gets it — the offer expires in ${ttl} minutes.`;
+    const body = tr(
+      locale,
+      'Hi {firstName}, a spot just opened for {title} on {date} at {time}. First to accept gets it — the offer expires in {ttl} minutes.',
+      {
+        firstName,
+        title: lesson.title,
+        date: local.longDate,
+        time: local.time,
+        ttl,
+      },
+    );
     const inserted = await tx.query<OfferRow>(
       `INSERT INTO recovery_offers
         (id, tenant_id, campaign_id, lesson_id, student_id, rank, status, token, expires_at, created_at)
@@ -407,11 +444,12 @@ export class RecoveryService {
       studentId: candidate.studentId,
       body,
       buttons: [
-        { id: `accept_${token}`, title: 'Accept' },
-        { id: `decline_${token}`, title: 'Decline' },
+        { id: `accept_${token}`, title: tr(locale, 'Accept') },
+        { id: `decline_${token}`, title: tr(locale, 'Decline') },
       ],
       templateName: 'slot_offer',
       templateParams: [lesson.title, local.longDate, local.time, String(ttl)],
+      templateLanguage: locale,
       kind: 'template',
     });
     await tx.query(
@@ -429,8 +467,13 @@ export class RecoveryService {
     await notifyTx(tx, {
       tenantId: tenant.id,
       type: 'recovery',
-      title: `Recovery offer sent to ${candidate.fullName}`,
-      body: `${lesson.title} · ${local.longDate} at ${local.time} · offer #${rank}`,
+      title: tr(locale, 'Recovery offer sent to {name}', { name: candidate.fullName }),
+      body: tr(locale, '{title} · {date} at {time} · offer #{rank}', {
+        title: lesson.title,
+        date: local.longDate,
+        time: local.time,
+        rank,
+      }),
       link: '/recovery',
     });
     return inserted.rows[0];
@@ -455,6 +498,10 @@ export class RecoveryService {
          AND NOT EXISTS (
            SELECT 1 FROM lesson_participants x
            WHERE x.lesson_id=$2 AND x.student_id=s.id
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM recovery_offers ro
+           WHERE ro.tenant_id=s.tenant_id AND ro.lesson_id=$2 AND ro.student_id=s.id
          )
          AND NOT EXISTS (
            SELECT 1 FROM lesson_participants lp
