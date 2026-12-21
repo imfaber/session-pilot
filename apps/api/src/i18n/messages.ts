@@ -114,6 +114,25 @@ const es: Record<string, string> = {
   'in {days}d': 'en {days} días',
   '{days}d ago': 'hace {days} días',
 
+  // Natural-language intent confirmation
+  'Reply YES to confirm {title} on {date} at {time}.':
+    'Responde YES para confirmar {title} el {date} a las {time}.',
+  'Reply YES to cancel {title} on {date} at {time}.':
+    'Responde YES para cancelar {title} el {date} a las {time}.',
+  'Reply YES to accept the spot for {title} on {date} at {time}.':
+    'Responde YES para aceptar la plaza de {title} el {date} a las {time}.',
+  'Reply YES to decline the spot for {title} on {date} at {time}.':
+    'Responde YES para rechazar la plaza de {title} el {date} a las {time}.',
+  'Reply YES to start the 3-question assessment.':
+    'Responde YES para empezar la evaluación de 3 preguntas.',
+  'Okay — I did not make any changes.': 'De acuerdo, no he hecho ningún cambio.',
+  'That request has timed out. Nothing was changed.':
+    'Esa solicitud ha caducado. No se ha cambiado nada.',
+  'Which session do you mean? Reply with a number:\n{options}':
+    '¿A qué clase te refieres? Responde con un número:\n{options}',
+  'Please reply with a number between 1 and {count}.':
+    'Responde con un número entre 1 y {count}.',
+
   // Weather
   'Hi {firstName}, {location} is unavailable for {reason}. Your {title} on {date} at {time} was cancelled and 1 lesson credit is now in your wallet.':
     'Hola {firstName}, {location} no está disponible por {reason}. Tu {title} del {date} a las {time} se ha cancelado y ya tienes 1 crédito de clase en tu monedero.',

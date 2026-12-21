@@ -1,5 +1,6 @@
 import type { Database } from '../db/database';
 import type { Clock } from '../core/clock';
+import type { Config } from '../config';
 import type {
   OfferRow,
   ParticipantRow,
@@ -9,14 +10,148 @@ import type {
 } from '../db/rows';
 import { badRequest, notFound } from '../core/errors';
 import { newId } from '../core/crypto';
+import { DateTime } from 'luxon';
 import { computeOnboardingLevel } from '../domain/levels';
-import { localMeta, relativeTime } from '../core/time';
+import {
+  isActionable,
+  isReadOnly,
+  isStateChanging,
+  type Intent,
+  type IntentResult,
+  type LessonRef,
+} from '../domain/intent';
+import { localMeta, relativeTime, zone } from '../core/time';
 import { keywords, normalizeLocale, tr } from '../i18n/messages';
+import { audit } from './audit';
+import type { IntentClassifier, IntentContext } from './intent';
 import { normalizePhone } from './students';
 import type { StudentService } from './students';
 import type { LessonService } from './lessons';
 import type { MessageService } from './messages';
 import type { RecoveryService } from './recovery';
+
+const PENDING_ACTION_TTL_MS = 10 * 60_000;
+
+interface IntentTarget {
+  id: string;
+  kind: 'participant' | 'offer';
+  title: string;
+  startsAt: Date;
+}
+
+interface PendingActionData {
+  intent: Intent;
+  targetId: string | null;
+  expiresAt: string;
+}
+
+interface PendingChoiceData {
+  intent: Intent;
+  expiresAt: string;
+  candidates: Array<{ id: string; kind: 'participant' | 'offer'; title: string; startsAt: string }>;
+}
+
+const TITLE_STOP_WORDS = new Set([
+  'the', 'a', 'an', 'my', 'our', 'next', 'lesson', 'lessons', 'class', 'classes',
+  'session', 'sessions', 'spot', 'for', 'on', 'at', 'of', 'to', 'and', 'with',
+  'el', 'la', 'los', 'las', 'mi', 'mis', 'clase', 'clases', 'sesion', 'de',
+  'del', 'para', 'en', 'con', 'y', 'un', 'una',
+]);
+
+const WEEKDAYS: Array<{ names: string[]; weekday: number }> = [
+  { names: ['monday', 'mon', 'lunes', 'lun'], weekday: 1 },
+  { names: ['tuesday', 'tue', 'tues', 'martes', 'mar'], weekday: 2 },
+  { names: ['wednesday', 'wed', 'miercoles', 'mie'], weekday: 3 },
+  { names: ['thursday', 'thu', 'thur', 'thurs', 'jueves', 'jue'], weekday: 4 },
+  { names: ['friday', 'fri', 'viernes', 'vie'], weekday: 5 },
+  { names: ['saturday', 'sat', 'sabado', 'sab'], weekday: 6 },
+  { names: ['sunday', 'sun', 'domingo', 'dom'], weekday: 7 },
+];
+
+const MONTHS: string[][] = [
+  [],
+  ['january', 'jan', 'enero', 'ene'],
+  ['february', 'feb', 'febrero', 'feb'],
+  ['march', 'mar', 'marzo', 'mar'],
+  ['april', 'apr', 'abril', 'abr'],
+  ['may', 'mayo', 'may'],
+  ['june', 'jun', 'junio', 'jun'],
+  ['july', 'jul', 'julio', 'jul'],
+  ['august', 'aug', 'agosto', 'ago'],
+  ['september', 'sep', 'sept', 'septiembre', 'setiembre', 'sep'],
+  ['october', 'oct', 'octubre', 'oct'],
+  ['november', 'nov', 'noviembre', 'nov'],
+  ['december', 'dec', 'diciembre', 'dic'],
+];
+
+function normalizeText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function titleMatches(refTitle: string, candidateTitle: string): boolean {
+  const refTokens = normalizeText(refTitle)
+    .split(' ')
+    .filter((token) => token.length >= 3 && !TITLE_STOP_WORDS.has(token));
+  if (refTokens.length === 0) return true;
+  const candidate = ` ${normalizeText(candidateTitle)} `;
+  return refTokens.every((token) => candidate.includes(` ${token} `) || candidate.includes(token));
+}
+
+function dateMatches(refDate: string, local: DateTime, nowLocal: DateTime): boolean {
+  const ref = normalizeText(refDate);
+  if (!ref) return true;
+  const tokens = ref.split(' ');
+  if (tokens.includes('today') || tokens.includes('hoy')) return local.hasSame(nowLocal, 'day');
+  if (tokens.includes('tomorrow') || tokens.includes('manana')) {
+    return local.hasSame(nowLocal.plus({ days: 1 }), 'day');
+  }
+  const iso = ref.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+  if (iso) return local.toISODate() === iso;
+  const dayToken = tokens.find((token) => /^\d{1,2}$/.test(token));
+  const month = MONTHS.findIndex((names, index) => index > 0 && names.some((name) => tokens.includes(name)));
+  if (dayToken && month > 0) return local.day === Number(dayToken) && local.month === month;
+  for (const day of WEEKDAYS) {
+    if (day.names.some((name) => tokens.includes(name))) return local.weekday === day.weekday;
+  }
+  if (dayToken) return local.day === Number(dayToken);
+  if (month > 0) return local.month === month;
+  return true;
+}
+
+function timeMatches(refTime: string, local: DateTime): boolean {
+  const raw = refTime.trim().toLowerCase().replace(/\./g, ':');
+  const match = raw.match(/(\d{1,2})(?:[:](\d{2}))?\s*(am|pm)?/);
+  if (!match) return true;
+  let hour = Number(match[1]);
+  const minute = match[2] !== undefined ? Number(match[2]) : null;
+  const meridiem = match[3];
+  if (meridiem === 'pm' && hour < 12) hour += 12;
+  if (meridiem === 'am' && hour === 12) hour = 0;
+  if (hour > 23) return false;
+  if (local.hour !== hour) return false;
+  if (minute !== null && local.minute !== minute) return false;
+  return true;
+}
+
+function confirmationTemplate(intent: Intent): string {
+  switch (intent) {
+    case 'confirm':
+      return 'Reply YES to confirm {title} on {date} at {time}.';
+    case 'cancel':
+      return 'Reply YES to cancel {title} on {date} at {time}.';
+    case 'accept_offer':
+      return 'Reply YES to accept the spot for {title} on {date} at {time}.';
+    case 'decline_offer':
+      return 'Reply YES to decline the spot for {title} on {date} at {time}.';
+    default:
+      return 'Reply YES to start the 3-question assessment.';
+  }
+}
 
 interface InboundInput {
   tenant: TenantRow;
@@ -38,6 +173,8 @@ export class WebhookService {
       students: StudentService;
       lessons: LessonService;
       recovery: RecoveryService;
+      config: Config;
+      intent?: IntentClassifier | null;
     },
   ) {}
 
@@ -135,7 +272,10 @@ export class WebhookService {
 
     if (buttonId) {
       const result = await this.handleButton(input.tenant, student, buttonId);
-      if (result) return result;
+      if (result) {
+        await this.clearPendingSession(student.id);
+        return result;
+      }
     }
 
     const session = await this.getSession(input.tenant.id, student.id);
@@ -144,31 +284,48 @@ export class WebhookService {
       if (result) return result;
     }
 
+    if (session?.state === 'pending_action') {
+      const handled = await this.handlePendingActionAnswer(input.tenant, student, session, normalized);
+      if (handled) return handled;
+    }
+    if (session?.state === 'pending_choice') {
+      const handled = await this.handlePendingChoiceAnswer(input.tenant, student, session, input.body);
+      if (handled) return handled;
+    }
+
     if (inList(keywords.confirm, normalized)) {
+      await this.clearPendingSession(student.id);
       return this.confirmParticipant(input.tenant, student, null);
     }
     if (inList(keywords.cancel, normalized)) {
+      await this.clearPendingSession(student.id);
       return this.cancelParticipant(input.tenant, student, null);
     }
     if (inList(keywords.accept, normalized)) {
+      await this.clearPendingSession(student.id);
       return this.acceptOffer(input.tenant, student, null);
     }
     if (inList(keywords.decline, normalized)) {
+      await this.clearPendingSession(student.id);
       return this.declineOffer(input.tenant, student, null);
     }
 
     if (inList(keywords.onboarding, normalized)) {
+      await this.clearPendingSession(student.id);
       return this.startOnboarding(input.tenant, student);
     }
     if (inList(keywords.help, normalized)) {
+      await this.clearPendingSession(student.id);
       await this.sendHelp(input.tenant, student);
       return { action: 'help' as const };
     }
     if (inList(keywords.upcoming, normalized)) {
+      await this.clearPendingSession(student.id);
       await this.sendUpcoming(input.tenant, student);
       return { action: 'upcoming' as const };
     }
     if (inList(keywords.wallet, normalized)) {
+      await this.clearPendingSession(student.id);
       await this.deps.messages.sendText(
         input.tenant.id,
         student.id,
@@ -180,6 +337,7 @@ export class WebhookService {
       return { action: 'wallet' as const };
     }
     if (inList(keywords.done, normalized)) {
+      await this.clearPendingSession(student.id);
       await this.deps.messages.sendText(
         input.tenant.id,
         student.id,
@@ -212,6 +370,9 @@ export class WebhookService {
     if (mentions(keywords.natural.onboarding)) {
       return this.startOnboarding(input.tenant, student);
     }
+
+    const classified = await this.handleFreeText(input.tenant, student, input.body);
+    if (classified) return classified;
 
     await this.sendHelp(input.tenant, student);
     return { action: 'fallback' as const };
@@ -363,6 +524,10 @@ export class WebhookService {
       );
       return { action: 'offer_unavailable' as const };
     }
+    return this.applyAcceptOffer(tenant, student, offer);
+  }
+
+  private async applyAcceptOffer(tenant: TenantRow, student: StudentRow, offer: OfferRow) {
     const result = await this.deps.recovery.acceptOffer(tenant, offer.id, null, 'whatsapp');
     return {
       action: 'offer_accepted' as const,
@@ -381,6 +546,11 @@ export class WebhookService {
       await this.deps.messages.sendText(tenant.id, student.id, tr(locale, 'That offer is no longer active.'));
       return { action: 'offer_unavailable' as const };
     }
+    return this.applyDeclineOffer(tenant, student, offer);
+  }
+
+  private async applyDeclineOffer(tenant: TenantRow, student: StudentRow, offer: OfferRow) {
+    const locale = normalizeLocale(tenant.locale);
     const result = await this.deps.recovery.declineOffer(tenant, offer.id, null, 'whatsapp');
     await this.deps.messages.sendText(
       tenant.id,
@@ -410,7 +580,8 @@ export class WebhookService {
               l.capacity, l.status AS lesson_status, l.price_cents
        FROM lesson_participants lp JOIN lessons l ON l.id=lp.lesson_id
        WHERE lp.tenant_id=$1 AND lp.student_id=$2 AND lp.id=$3
-         AND lp.status IN ('pending','confirmed') AND l.starts_at > $4`,
+         AND lp.status IN ('pending','confirmed') AND l.starts_at > $4
+         AND l.status NOT IN ('cancelled','completed')`,
       [tenantId, studentId, participantId, this.deps.clock.now()],
     );
     const row = result.rows[0];
@@ -601,6 +772,435 @@ export class WebhookService {
       [tenantId, studentId],
     );
     return result.rows[0] ?? null;
+  }
+
+  private async clearPendingSession(studentId: string) {
+    await this.deps.db.query(
+      "DELETE FROM whatsapp_sessions WHERE student_id=$1 AND state IN ('pending_action','pending_choice')",
+      [studentId],
+    );
+  }
+
+  private async handlePendingActionAnswer(
+    tenant: TenantRow,
+    student: StudentRow,
+    session: WhatsappSessionRow,
+    normalized: string,
+  ) {
+    if (normalized !== 'YES' && normalized !== 'NO') return null;
+    const locale = normalizeLocale(tenant.locale);
+    const data = (session.data ?? {}) as Partial<PendingActionData>;
+    const expiresAt = typeof data.expiresAt === 'string' ? new Date(data.expiresAt) : null;
+    const expired =
+      !expiresAt ||
+      Number.isNaN(expiresAt.getTime()) ||
+      expiresAt.getTime() <= this.deps.clock.now().getTime();
+    if (expired) {
+      await this.clearPendingSession(student.id);
+      await this.deps.messages.sendText(
+        tenant.id,
+        student.id,
+        tr(locale, 'That request has timed out. Nothing was changed.'),
+      );
+      return { action: 'confirmation_expired' as const };
+    }
+    if (normalized === 'NO') {
+      await this.clearPendingSession(student.id);
+      await this.deps.messages.sendText(
+        tenant.id,
+        student.id,
+        tr(locale, 'Okay — I did not make any changes.'),
+      );
+      return { action: 'confirmation_declined' as const };
+    }
+    const intent = data.intent;
+    if (!intent || !isStateChanging(intent)) {
+      await this.clearPendingSession(student.id);
+      await this.deps.messages.sendText(
+        tenant.id,
+        student.id,
+        tr(locale, 'That request has timed out. Nothing was changed.'),
+      );
+      return { action: 'confirmation_expired' as const };
+    }
+    const targetId = typeof data.targetId === 'string' ? data.targetId : null;
+    return this.executePendingAction(tenant, student, intent, targetId);
+  }
+
+  private async handlePendingChoiceAnswer(
+    tenant: TenantRow,
+    student: StudentRow,
+    session: WhatsappSessionRow,
+    rawBody: string,
+  ) {
+    const match = rawBody.trim().match(/^(\d{1,2})[.)]?$/);
+    if (!match) return null;
+    const locale = normalizeLocale(tenant.locale);
+    const data = (session.data ?? {}) as Partial<PendingChoiceData>;
+    const expiresAt = typeof data.expiresAt === 'string' ? new Date(data.expiresAt) : null;
+    const expired =
+      !expiresAt ||
+      Number.isNaN(expiresAt.getTime()) ||
+      expiresAt.getTime() <= this.deps.clock.now().getTime();
+    const candidates = Array.isArray(data.candidates)
+      ? data.candidates.filter(
+          (item): item is PendingChoiceData['candidates'][number] =>
+            Boolean(item) &&
+            typeof item.id === 'string' &&
+            (item.kind === 'participant' || item.kind === 'offer') &&
+            typeof item.title === 'string' &&
+            typeof item.startsAt === 'string',
+        )
+      : [];
+    const intent = data.intent;
+    if (expired || !intent || !isStateChanging(intent) || candidates.length === 0) {
+      await this.clearPendingSession(student.id);
+      await this.deps.messages.sendText(
+        tenant.id,
+        student.id,
+        tr(locale, 'That request has timed out. Nothing was changed.'),
+      );
+      return { action: 'confirmation_expired' as const };
+    }
+    const index = Number(match[1]) - 1;
+    if (index < 0 || index >= candidates.length) {
+      await this.deps.messages.sendText(
+        tenant.id,
+        student.id,
+        tr(locale, 'Please reply with a number between 1 and {count}.', { count: candidates.length }),
+      );
+      return { action: 'choice_invalid' as const };
+    }
+    const chosen = candidates[index]!;
+    return this.createPendingAction(tenant, student, intent, {
+      id: chosen.id,
+      kind: chosen.kind,
+      title: chosen.title,
+      startsAt: new Date(chosen.startsAt),
+    });
+  }
+
+  private async executePendingAction(
+    tenant: TenantRow,
+    student: StudentRow,
+    intent: Intent,
+    targetId: string | null,
+  ) {
+    await this.clearPendingSession(student.id);
+    if (intent === 'onboarding') {
+      return this.startOnboarding(tenant, student);
+    }
+    if (intent === 'confirm') {
+      if (!targetId) return this.sendIntentNotFound(tenant, student, intent);
+      return this.confirmParticipant(tenant, student, targetId);
+    }
+    if (intent === 'cancel') {
+      if (!targetId) return this.sendIntentNotFound(tenant, student, intent);
+      return this.cancelParticipant(tenant, student, targetId);
+    }
+    if (intent === 'accept_offer') {
+      if (!targetId) return this.sendIntentNotFound(tenant, student, intent);
+      const offer = await this.findActionableOffer(tenant.id, student.id, targetId, true);
+      if (!offer) return this.sendIntentNotFound(tenant, student, intent);
+      return this.applyAcceptOffer(tenant, student, offer);
+    }
+    if (intent === 'decline_offer') {
+      if (!targetId) return this.sendIntentNotFound(tenant, student, intent);
+      const offer = await this.findActionableOffer(tenant.id, student.id, targetId, false);
+      if (!offer) return this.sendIntentNotFound(tenant, student, intent);
+      return this.applyDeclineOffer(tenant, student, offer);
+    }
+    return this.sendIntentNotFound(tenant, student, intent);
+  }
+
+  private async findActionableOffer(
+    tenantId: string,
+    studentId: string,
+    offerId: string,
+    requireOpenLesson: boolean,
+  ): Promise<OfferRow | null> {
+    const result = await this.deps.db.query<OfferRow>(
+      `SELECT o.* FROM recovery_offers o
+       JOIN lessons l ON l.id=o.lesson_id AND l.tenant_id=o.tenant_id
+       WHERE o.tenant_id=$1 AND o.student_id=$2 AND o.id=$3
+         AND o.status='sent' AND o.expires_at IS NOT NULL AND o.expires_at > $4
+         ${requireOpenLesson ? "AND l.status NOT IN ('cancelled','completed') AND l.starts_at > $4" : ''}`,
+      [tenantId, studentId, offerId, this.deps.clock.now()],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  private async sendIntentNotFound(tenant: TenantRow, student: StudentRow, intent: Intent) {
+    const locale = normalizeLocale(tenant.locale);
+    if (intent === 'confirm') {
+      await this.deps.messages.sendText(
+        tenant.id,
+        student.id,
+        tr(locale, 'I could not find a pending lesson to confirm. Reply LESSONS to see your upcoming sessions.'),
+      );
+      return { action: 'not_found' as const };
+    }
+    if (intent === 'cancel') {
+      await this.deps.messages.sendText(
+        tenant.id,
+        student.id,
+        tr(locale, 'I could not find an active booking to cancel. Reply LESSONS to see your upcoming sessions.'),
+      );
+      return { action: 'not_found' as const };
+    }
+    if (intent === 'accept_offer') {
+      await this.deps.messages.sendText(
+        tenant.id,
+        student.id,
+        tr(locale, 'That offer is no longer available. You will stay on the list for the next opening.'),
+      );
+      return { action: 'offer_unavailable' as const };
+    }
+    await this.deps.messages.sendText(tenant.id, student.id, tr(locale, 'That offer is no longer active.'));
+    return { action: 'offer_unavailable' as const };
+  }
+
+  private async createPendingAction(
+    tenant: TenantRow,
+    student: StudentRow,
+    intent: Intent,
+    target: IntentTarget,
+  ) {
+    const locale = normalizeLocale(tenant.locale);
+    const now = this.deps.clock.now();
+    const expiresAt = new Date(now.getTime() + PENDING_ACTION_TTL_MS).toISOString();
+    await this.saveSession(tenant.id, student.id, 'pending_action', {
+      intent,
+      targetId: target.id,
+      expiresAt,
+    });
+    const local = localMeta(target.startsAt, tenant.timezone, locale);
+    await this.deps.messages.sendText(
+      tenant.id,
+      student.id,
+      tr(locale, confirmationTemplate(intent), {
+        title: target.title,
+        date: local.longDate,
+        time: local.time,
+      }),
+    );
+    return { action: 'confirmation_requested' as const, intent };
+  }
+
+  private async handleFreeText(tenant: TenantRow, student: StudentRow, body: string) {
+    const { config, intent: classifier } = this.deps;
+    if (!config.aiIntentEnabled || !classifier) return null;
+    const ctx = await this.buildIntentContext(tenant, student, body);
+    const started = Date.now();
+    let result: IntentResult | null = null;
+    try {
+      result = await classifier.classify(ctx);
+    } catch {
+      result = null;
+    }
+    const latencyMs = Math.max(0, Date.now() - started);
+    const actionable = result ? isActionable(result, config.aiMinConfidence) : false;
+    const shadow = config.aiIntentShadow;
+    await audit(this.deps.db, {
+      tenantId: tenant.id,
+      action: shadow ? 'webhook.intent_shadow' : 'webhook.intent_classified',
+      entityType: 'student',
+      entityId: student.id,
+      metadata: {
+        intent: result?.intent ?? null,
+        confidence: result?.confidence ?? null,
+        actionable,
+        shadow,
+        provider: config.aiProvider,
+        model: config.aiModel,
+        latencyMs,
+      },
+    });
+    if (!result || !actionable) return null;
+    if (shadow) return null;
+    if (isReadOnly(result.intent)) {
+      if (result.intent === 'wallet') {
+        await this.deps.messages.sendText(
+          tenant.id,
+          student.id,
+          tr(normalizeLocale(tenant.locale), 'You have {count} lesson credit{plural} in your wallet.', {
+            count: student.credit_balance,
+            plural: student.credit_balance === 1 ? '' : 's',
+          }),
+        );
+        return { action: 'wallet' as const };
+      }
+      if (result.intent === 'upcoming') {
+        await this.sendUpcoming(tenant, student);
+        return { action: 'upcoming' as const };
+      }
+      await this.sendHelp(tenant, student);
+      return { action: 'help' as const };
+    }
+    if (isStateChanging(result.intent)) {
+      return this.requestConfirmation(tenant, student, result);
+    }
+    return null;
+  }
+
+  private async buildIntentContext(
+    tenant: TenantRow,
+    student: StudentRow,
+    body: string,
+  ): Promise<IntentContext> {
+    const locale = normalizeLocale(tenant.locale);
+    const now = this.deps.clock.now();
+    const upcomingResult = await this.deps.db.query<{ title: string; starts_at: Date }>(
+      `SELECT l.title, l.starts_at
+       FROM lesson_participants lp JOIN lessons l ON l.id=lp.lesson_id
+       WHERE lp.tenant_id=$1 AND lp.student_id=$2 AND lp.status IN ('pending','confirmed')
+         AND l.starts_at > $3 AND l.status NOT IN ('cancelled','completed')
+       ORDER BY l.starts_at ASC LIMIT 5`,
+      [tenant.id, student.id, now],
+    );
+    const upcoming = upcomingResult.rows.map((row) => {
+      const local = localMeta(row.starts_at, tenant.timezone, locale);
+      return { title: row.title, date: local.longDate, time: local.time };
+    });
+    let offer: IntentContext['offer'] = null;
+    const activeOffer = await this.deps.recovery.findActiveOfferForStudent(tenant.id, student.id);
+    if (activeOffer) {
+      const lessonResult = await this.deps.db.query<{ title: string; starts_at: Date }>(
+        'SELECT title, starts_at FROM lessons WHERE tenant_id=$1 AND id=$2',
+        [tenant.id, activeOffer.lesson_id],
+      );
+      const lesson = lessonResult.rows[0];
+      if (lesson) {
+        const local = localMeta(lesson.starts_at, tenant.timezone, locale);
+        const expiresInMinutes = activeOffer.expires_at
+          ? Math.max(0, Math.round((new Date(activeOffer.expires_at).getTime() - now.getTime()) / 60_000))
+          : 0;
+        offer = { title: lesson.title, date: local.longDate, time: local.time, expiresInMinutes };
+      }
+    }
+    return {
+      locale,
+      studentFirstName: student.full_name.split(' ')[0] ?? '',
+      upcoming,
+      offer,
+      message: body.slice(0, this.deps.config.aiMaxInputChars),
+    };
+  }
+
+  private async requestConfirmation(tenant: TenantRow, student: StudentRow, result: IntentResult) {
+    const intent = result.intent;
+    const locale = normalizeLocale(tenant.locale);
+    if (intent === 'onboarding') {
+      const expiresAt = new Date(this.deps.clock.now().getTime() + PENDING_ACTION_TTL_MS).toISOString();
+      await this.saveSession(tenant.id, student.id, 'pending_action', {
+        intent,
+        targetId: null,
+        expiresAt,
+      });
+      await this.deps.messages.sendText(
+        tenant.id,
+        student.id,
+        tr(locale, 'Reply YES to start the 3-question assessment.'),
+      );
+      return { action: 'confirmation_requested' as const, intent };
+    }
+    const targets = await this.loadIntentTargets(tenant, student, intent);
+    if (targets.length === 0) return this.sendIntentNotFound(tenant, student, intent);
+    const matched = this.matchTargets(targets, result.lessonRef, tenant.timezone);
+    const candidates = matched.length > 0 ? matched : targets;
+    if (candidates.length === 1) {
+      return this.createPendingAction(tenant, student, intent, candidates[0]!);
+    }
+    const now = this.deps.clock.now();
+    const expiresAt = new Date(now.getTime() + PENDING_ACTION_TTL_MS).toISOString();
+    await this.saveSession(tenant.id, student.id, 'pending_choice', {
+      intent,
+      expiresAt,
+      candidates: candidates.map((target) => ({
+        id: target.id,
+        kind: target.kind,
+        title: target.title,
+        startsAt: target.startsAt.toISOString(),
+      })),
+    });
+    const options = candidates
+      .map((target, index) => {
+        const local = localMeta(target.startsAt, tenant.timezone, locale);
+        const label = tr(locale, '{title} · {date} at {time}', {
+          title: target.title,
+          date: local.longDate,
+          time: local.time,
+        });
+        return `${index + 1}. ${label}`;
+      })
+      .join('\n');
+    await this.deps.messages.sendText(
+      tenant.id,
+      student.id,
+      tr(locale, 'Which session do you mean? Reply with a number:\n{options}', { options }),
+    );
+    return { action: 'choice_requested' as const, intent };
+  }
+
+  private async loadIntentTargets(
+    tenant: TenantRow,
+    student: StudentRow,
+    intent: Intent,
+  ): Promise<IntentTarget[]> {
+    const now = this.deps.clock.now();
+    if (intent === 'accept_offer' || intent === 'decline_offer') {
+      const result = await this.deps.db.query<{ id: string; title: string; starts_at: Date }>(
+        `SELECT o.id, l.title, l.starts_at
+         FROM recovery_offers o
+         JOIN lessons l ON l.id=o.lesson_id AND l.tenant_id=o.tenant_id
+         WHERE o.tenant_id=$1 AND o.student_id=$2
+           AND o.status='sent' AND o.expires_at IS NOT NULL AND o.expires_at > $3
+           AND l.status NOT IN ('cancelled','completed')
+         ORDER BY l.starts_at ASC LIMIT 10`,
+        [tenant.id, student.id, now],
+      );
+      return result.rows.map((row) => ({
+        id: row.id,
+        kind: 'offer' as const,
+        title: row.title,
+        startsAt: new Date(row.starts_at),
+      }));
+    }
+    const result = await this.deps.db.query<{ id: string; title: string; starts_at: Date }>(
+      `SELECT lp.id, l.title, l.starts_at
+       FROM lesson_participants lp JOIN lessons l ON l.id=lp.lesson_id
+       WHERE lp.tenant_id=$1 AND lp.student_id=$2
+         AND lp.status IN ('pending','confirmed')
+         AND l.starts_at > $3 AND l.status NOT IN ('cancelled','completed')
+       ORDER BY l.starts_at ASC LIMIT 10`,
+      [tenant.id, student.id, now],
+    );
+    return result.rows.map((row) => ({
+      id: row.id,
+      kind: 'participant' as const,
+      title: row.title,
+      startsAt: new Date(row.starts_at),
+    }));
+  }
+
+  private matchTargets(
+    targets: IntentTarget[],
+    ref: LessonRef | undefined,
+    timezone: string,
+  ): IntentTarget[] {
+    if (!ref) return targets;
+    const title = ref.title?.trim();
+    const date = ref.date?.trim();
+    const time = ref.time?.trim();
+    if (!title && !date && !time) return targets;
+    const nowLocal = DateTime.fromJSDate(this.deps.clock.now(), { zone: zone(timezone) });
+    return targets.filter((target) => {
+      const local = DateTime.fromJSDate(target.startsAt, { zone: zone(timezone) });
+      if (title && !titleMatches(title, target.title)) return false;
+      if (date && !dateMatches(date, local, nowLocal)) return false;
+      if (time && !timeMatches(time, local)) return false;
+      return true;
+    });
   }
 
   private async sendHelp(tenant: TenantRow, student: StudentRow) {

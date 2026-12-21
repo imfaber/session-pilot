@@ -10,6 +10,7 @@ import { LessonService } from './services/lessons';
 import { WeatherService } from './services/weather';
 import { DashboardService } from './services/dashboard';
 import { WebhookService } from './services/webhook';
+import { buildIntentClassifier } from './services/intent';
 import { AuthService } from './services/auth';
 import { JobScheduler, type JobLogger } from './jobs/scheduler';
 
@@ -57,7 +58,8 @@ export function createContainer(
   const lessons = new LessonService({ db, clock, messages, recovery });
   const weather = new WeatherService({ db, clock, messages });
   const dashboard = new DashboardService({ db, clock, lessons, messages, recovery });
-  const webhook = new WebhookService({ db, clock, messages, students, lessons, recovery });
+  const intent = buildIntentClassifier(config);
+  const webhook = new WebhookService({ db, clock, messages, students, lessons, recovery, config, intent });
   const auth = new AuthService({ db, config });
   const services: Services = { auth, messages, students, recovery, lessons, weather, dashboard, webhook };
   const scheduler = new JobScheduler({ db, clock, messages, lessons, recovery, logger });

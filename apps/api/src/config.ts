@@ -36,6 +36,15 @@ const envSchema = z.object({
   WHATSAPP_VERIFY_TOKEN: z.string().default('session-pilot-verify'),
   WHATSAPP_APP_SECRET: optionalString,
   WHATSAPP_API_VERSION: z.string().default('v21.0'),
+  // Natural-language WhatsApp intent classification (Gemini). Disabled by default.
+  AI_INTENT_ENABLED: boolean(false),
+  AI_INTENT_SHADOW: boolean(false),
+  AI_PROVIDER: z.enum(['gemini']).default('gemini'),
+  AI_MODEL: optionalString,
+  AI_API_KEY: optionalString,
+  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
+  AI_MIN_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.75),
+  AI_MAX_INPUT_CHARS: z.coerce.number().int().positive().default(500),
   // First-boot bootstrap. Only runs when the database has no workspace yet and
   // an owner email + password are provided.
   BOOTSTRAP_WORKSPACE_NAME: z.string().default('SessionPilot Studio'),
@@ -79,6 +88,14 @@ export type Config = {
   whatsappVerifyToken: string;
   whatsappAppSecret?: string;
   whatsappApiVersion: string;
+  aiIntentEnabled: boolean;
+  aiIntentShadow: boolean;
+  aiProvider: 'gemini';
+  aiModel: string;
+  aiApiKey?: string;
+  aiTimeoutMs: number;
+  aiMinConfidence: number;
+  aiMaxInputChars: number;
   bootstrap: BootstrapConfig;
 };
 
@@ -101,6 +118,14 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     whatsappVerifyToken: env.WHATSAPP_VERIFY_TOKEN,
     whatsappAppSecret: env.WHATSAPP_APP_SECRET,
     whatsappApiVersion: env.WHATSAPP_API_VERSION,
+    aiIntentEnabled: env.AI_INTENT_ENABLED,
+    aiIntentShadow: env.AI_INTENT_SHADOW,
+    aiProvider: env.AI_PROVIDER,
+    aiModel: env.AI_MODEL ?? 'gemini-2.5-flash-lite',
+    aiApiKey: env.AI_API_KEY,
+    aiTimeoutMs: env.AI_TIMEOUT_MS,
+    aiMinConfidence: env.AI_MIN_CONFIDENCE,
+    aiMaxInputChars: env.AI_MAX_INPUT_CHARS,
     bootstrap: {
       workspaceName: env.BOOTSTRAP_WORKSPACE_NAME,
       workspaceSlug: env.BOOTSTRAP_WORKSPACE_SLUG,
@@ -117,6 +142,9 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
   }
   if (config.whatsappMode === 'cloud' && (!config.whatsappToken || !config.whatsappPhoneNumberId)) {
     throw new Error('WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID are required when WHATSAPP_MODE=cloud');
+  }
+  if (config.aiIntentEnabled && (!env.AI_API_KEY || !env.AI_MODEL)) {
+    throw new Error('AI_API_KEY and AI_MODEL are required when AI_INTENT_ENABLED=true');
   }
   return { ...config, ...overrides };
 }
