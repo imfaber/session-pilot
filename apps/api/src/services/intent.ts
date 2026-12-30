@@ -93,18 +93,26 @@ function userPrompt(ctx: IntentContext): string {
   return lines.join('\n');
 }
 
-export function buildGeminiRequest(ctx: IntentContext): Record<string, unknown> {
+export function buildGeminiRequest(
+  ctx: IntentContext,
+  options: { thinkingBudget?: number } = {},
+): Record<string, unknown> {
+  const generationConfig: Record<string, unknown> = {
+    responseMimeType: 'application/json',
+    responseSchema: GEMINI_RESPONSE_SCHEMA,
+    temperature: 0,
+    maxOutputTokens: 512,
+  };
+  // Only send thinkingConfig when explicitly configured: `thinkingBudget: 0`
+  // is rejected by newer models (e.g. gemini-3.5-flash-lite), and an empty
+  // object is invalid too. Omitting it keeps the provider default.
+  if (options.thinkingBudget !== undefined) {
+    generationConfig.thinkingConfig = { thinkingBudget: options.thinkingBudget };
+  }
   return {
     systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
     contents: [{ role: 'user', parts: [{ text: userPrompt(ctx) }] }],
-    generationConfig: {
-      responseMimeType: 'application/json',
-      responseSchema: GEMINI_RESPONSE_SCHEMA,
-      temperature: 0,
-      maxOutputTokens: 200,
-      // Lowest supported budget so Flash-Lite stays fast on the webhook path.
-      thinkingConfig: { thinkingBudget: 0 },
-    },
+    generationConfig,
   };
 }
 
@@ -145,6 +153,7 @@ export class GeminiIntentClassifier implements IntentClassifier {
       apiKey: string;
       model: string;
       timeoutMs: number;
+      thinkingBudget?: number;
       fetchImpl?: typeof fetch;
     },
   ) {}
@@ -163,7 +172,9 @@ export class GeminiIntentClassifier implements IntentClassifier {
           'content-type': 'application/json',
           'x-goog-api-key': this.options.apiKey,
         },
-        body: JSON.stringify(buildGeminiRequest(ctx)),
+        body: JSON.stringify(
+          buildGeminiRequest(ctx, { thinkingBudget: this.options.thinkingBudget }),
+        ),
         signal: controller.signal,
       });
       if (!response.ok) return null;
@@ -188,6 +199,7 @@ export function buildIntentClassifier(config: Config): IntentClassifier | null {
         apiKey: config.aiApiKey,
         model: config.aiModel,
         timeoutMs: config.aiTimeoutMs,
+        thinkingBudget: config.aiThinkingBudget,
       });
   }
 }

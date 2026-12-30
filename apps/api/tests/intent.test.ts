@@ -105,7 +105,7 @@ describe('GeminiIntentClassifier', () => {
     vi.restoreAllMocks();
   });
 
-  it('builds a native generateContent request with schema, headers and thinking budget', async () => {
+  it('builds a native generateContent request with schema and headers', async () => {
     const fetchMock = vi.fn(async () =>
       new Response(
         JSON.stringify(geminiBody(JSON.stringify({ intent: 'confirm', confidence: 0.92 }))),
@@ -141,7 +141,7 @@ describe('GeminiIntentClassifier', () => {
         responseSchema: { properties: { intent: { enum: string[] } } };
         temperature: number;
         maxOutputTokens: number;
-        thinkingConfig: { thinkingBudget: number };
+        thinkingConfig?: { thinkingBudget: number };
       };
     };
     expect(body.contents[0]!.role).toBe('user');
@@ -151,11 +151,18 @@ describe('GeminiIntentClassifier', () => {
     expect(body.contents[0]!.parts[0]!.text).not.toContain('+39');
     expect(body.generationConfig.responseMimeType).toBe('application/json');
     expect(body.generationConfig.temperature).toBe(0);
-    expect(body.generationConfig.maxOutputTokens).toBe(200);
-    expect(body.generationConfig.thinkingConfig.thinkingBudget).toBe(0);
+    expect(body.generationConfig.maxOutputTokens).toBe(512);
+    // Not sent by default: models such as gemini-3.5-flash-lite reject thinkingBudget 0.
+    expect(body.generationConfig.thinkingConfig).toBeUndefined();
     expect(body.generationConfig.responseSchema.properties.intent.enum).toEqual([...INTENTS]);
     expect(body.systemInstruction.parts[0]!.text).toContain('JSON');
     expect(body.systemInstruction.parts[0]!.text).toContain('unknown');
+  });
+
+  it('sends thinkingConfig only when a thinking budget is configured', () => {
+    const request = buildGeminiRequest(ctx, { thinkingBudget: -1 });
+    const config = request.generationConfig as { thinkingConfig?: { thinkingBudget: number } };
+    expect(config.thinkingConfig).toEqual({ thinkingBudget: -1 });
   });
 
   it('maps non-2xx responses (429/500) to null', async () => {
@@ -255,6 +262,7 @@ describe('AI config', () => {
     'AI_TIMEOUT_MS',
     'AI_MIN_CONFIDENCE',
     'AI_MAX_INPUT_CHARS',
+    'AI_THINKING_BUDGET',
   ] as const;
   const snapshot: Record<string, string | undefined> = {};
 
@@ -290,6 +298,7 @@ describe('AI config', () => {
     expect(config.aiTimeoutMs).toBe(2000);
     expect(config.aiMinConfidence).toBe(0.75);
     expect(config.aiMaxInputChars).toBe(500);
+    expect(config.aiThinkingBudget).toBeUndefined();
   });
 
   it('parses explicit AI settings', () => {
@@ -302,7 +311,9 @@ describe('AI config', () => {
     process.env.AI_TIMEOUT_MS = '1500';
     process.env.AI_MIN_CONFIDENCE = '0.6';
     process.env.AI_MAX_INPUT_CHARS = '300';
+    process.env.AI_THINKING_BUDGET = '-1';
     const config = loadConfig();
+    expect(config.aiThinkingBudget).toBe(-1);
     expect(config.aiIntentEnabled).toBe(true);
     expect(config.aiIntentShadow).toBe(true);
     expect(config.aiApiKey).toBe('secret-key');

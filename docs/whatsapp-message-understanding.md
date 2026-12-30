@@ -45,7 +45,7 @@ lessonRef?: { title?: string; date?: string; time?: string }  // free-text refer
 - `GeminiIntentClassifier` implements it with global `fetch`:
   - `POST https://generativelanguage.googleapis.com/v1beta/models/{AI_MODEL}:generateContent`
   - Header `x-goog-api-key: <AI_API_KEY>`
-  - Body includes `contents` (system instruction + user message), `generationConfig: { responseMimeType: 'application/json', responseSchema, temperature: 0, maxOutputTokens: 200 }`, and `thinkingConfig` with the lowest supported thinking budget so Flash-Lite latency stays low.
+  - Body includes `contents` (system instruction + user message), `generationConfig: { responseMimeType: 'application/json', responseSchema, temperature: 0, maxOutputTokens: 512 }`. `thinkingConfig` is omitted by default and only sent when `AI_THINKING_BUDGET` is set, because newer models (e.g. `gemini-3.5-flash-lite`) reject `thinkingBudget: 0`.
   - Timeout via `AbortController` at `AI_TIMEOUT_MS`; single attempt, no retries.
   - Any timeout, network error, non-2xx (including 429/5xx), safety-blocked/empty response, or invalid JSON returns `null` — never throws into the webhook path.
 - `IntentContext` sent to the model is limited to: tenant locale, student first name, up to 5 upcoming lessons (`title`, local date, local time), active recovery offer summary (`title`, local date/time, expires-in minutes), and the inbound message. Never send phone numbers, tenant IDs, other students' data, or credentials.

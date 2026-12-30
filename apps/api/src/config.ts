@@ -15,6 +15,12 @@ const optionalString = z.preprocess(
   z.string().optional(),
 );
 
+const optionalInt = z.preprocess(
+  (value) =>
+    value === undefined || typeof value !== 'string' || value.trim() === '' ? undefined : Number(value),
+  z.number().int().optional(),
+);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
@@ -45,6 +51,9 @@ const envSchema = z.object({
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
   AI_MIN_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.75),
   AI_MAX_INPUT_CHARS: z.coerce.number().int().positive().default(500),
+  // Optional Gemini thinking budget. Omit to use the model default; 0 is not
+  // accepted by newer models (e.g. gemini-3.5-flash-lite). -1 = dynamic.
+  AI_THINKING_BUDGET: optionalInt,
   // First-boot bootstrap. Only runs when the database has no workspace yet and
   // an owner email + password are provided.
   BOOTSTRAP_WORKSPACE_NAME: z.string().default('SessionPilot Studio'),
@@ -96,6 +105,7 @@ export type Config = {
   aiTimeoutMs: number;
   aiMinConfidence: number;
   aiMaxInputChars: number;
+  aiThinkingBudget?: number;
   bootstrap: BootstrapConfig;
 };
 
@@ -126,6 +136,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     aiTimeoutMs: env.AI_TIMEOUT_MS,
     aiMinConfidence: env.AI_MIN_CONFIDENCE,
     aiMaxInputChars: env.AI_MAX_INPUT_CHARS,
+    aiThinkingBudget: env.AI_THINKING_BUDGET,
     bootstrap: {
       workspaceName: env.BOOTSTRAP_WORKSPACE_NAME,
       workspaceSlug: env.BOOTSTRAP_WORKSPACE_SLUG,
